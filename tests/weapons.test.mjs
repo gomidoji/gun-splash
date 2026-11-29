@@ -1,16 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, WEAPONS, weaponWait, shotRange, ZONE } from '../src/game.mjs';
-import { near, advance, fire } from './helpers.mjs';
+import { near, advance, fire, quietGame } from './helpers.mjs';
 
 const dt = 1 / 60;
 // Actor 0 at (200, 100) with a full tank and the given weapon; bots stand still, keeping their aim.
 function setup(weapon = 'normal') {
-  const g = new Game(5);
-  g.botControl = a => ({ x: 0, y: 0, aim: a.aim, shoot: false });
-  const a = g.actors[0];
+  const g = quietGame(5), a = g.actors[0];
   Object.assign(a, { x: 200, y: 100, water: 100 });
-  g.start();
   g.selectWeapon(a, weapon);
   return { g, a };
 }
@@ -29,14 +26,12 @@ test('weapon specs produce the expected pellets, water cost and independent time
   }
 });
 test('normal projectiles expire exactly at range, with no damage beyond it', () => {
-  for (const w of [WEAPONS[0]]) {
-    const { g, a } = setup(w.id);
-    Object.assign(g.actors[3], { x: a.x + w.range + 25, y: 100 });
-    fire(g, { shoot: true, aim: 0 });
-    advance(g, 1.5);
-    assert.equal(g.actors[3].hp, 100);
-    assert.equal(g.bullets.length, 0);
-  }
+  const { g, a } = setup();
+  Object.assign(g.actors[3], { x: a.x + WEAPONS[0].range + 25, y: 100 });
+  fire(g, { shoot: true, aim: 0 });
+  advance(g, 1.5);
+  assert.equal(g.actors[3].hp, 100);
+  assert.equal(g.bullets.length, 0);
 });
 test('expiration clips the last movement segment and produces a splash at the endpoint', () => {
   const { g, a } = setup();

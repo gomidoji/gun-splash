@@ -28,7 +28,7 @@ export class AimAssist {
     const cone = Math.PI / 12, range = shotRange(actor);
     const candidates = game.actors.filter(b => b.alive && b.team !== actor.team).map(b => {
       const angle = Math.atan2(b.y - actor.y, b.x - actor.x);
-      const delta = Math.atan2(Math.sin(angle - this.base), Math.cos(angle - this.base));
+      const delta = turn(angle, this.base);
       return { b, delta, distance: Math.hypot(b.x - actor.x, b.y - actor.y) };
     }).filter(t => Math.abs(t.delta) <= cone && t.distance <= range && game.clearPath(actor, t.b, 2)
       && (!cursor || Math.hypot(t.b.x - cursor.x, t.b.y - cursor.y) * scale <= 48));

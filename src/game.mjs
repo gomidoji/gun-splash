@@ -1,21 +1,21 @@
 export const CONFIG = Object.freeze({
   width: 1200, height: 720, duration: 90, captureGoal: 30,
   health: 100, capacity: 100, initialWater: 50, damage: 6, controlDamageMultiplier: 2, vulnerableDamageMultiplier: 2,
-  shotCost: 5, fireInterval: .2, refillRate: 25, firingRefillRate: 5,
+  fireInterval: .2, refillRate: 25, firingRefillRate: 5,
   weakDamage: 4, weakFireInterval: .6, weakRange: 180, finaleDuration: 15,
   recoilDuration: 5, recoilSpeed: .5,
   longChargeDuration: .8, longLockDuration: .2, longChargeSpeed: .7, longTurnRate: Math.PI * .75,
   tapRate: 10, tapCapacity: 100, tapRadius: 22,
   flinchDuration: .2, fireLockDuration: .1, flinchImmunity: .6, flinchSpeed: .8,
-  speed: 174, radius: 14, bulletSpeed: 470, bulletLife: 1.25,
+  speed: 174, radius: 14, bulletSpeed: 470,
 });
 // Arena edges: actors keep WALK_MARGIN plus their radius inside the frame; shots end BULLET_MARGIN inside it.
 const WALK_MARGIN = 30;
 const BULLET_MARGIN = 28;
 export const WEAPONS = Object.freeze([
-  Object.freeze({ id: 'normal', name: 'ノーマル', range: 360, damage: 6, interval: .2, cost: 5, pellets: 1, spread: 0, speed: 470, pierce: false }),
-  Object.freeze({ id: 'splash', name: 'スプラッシュ', range: 120, damage: 6, interval: .8, cost: 15, pellets: 5, spread: .56, speed: 470, pierce: false }),
-  Object.freeze({ id: 'long', name: 'ロングバレル', range: 1400, damage: 45, interval: 15, cost: 25, pellets: 1, spread: 0, speed: 100000, pierce: true }),
+  Object.freeze({ id: 'normal', range: 360, damage: 6, interval: .2, cost: 5, pellets: 1, spread: 0, speed: 470, pierce: false }),
+  Object.freeze({ id: 'splash', range: 120, damage: 6, interval: .8, cost: 15, pellets: 5, spread: .56, speed: 470, pierce: false }),
+  Object.freeze({ id: 'long', range: 1400, damage: 45, interval: 15, cost: 25, pellets: 1, spread: 0, speed: 100000, pierce: true }),
 ]);
 // Sand (the special stage): a block that stands like a wall until shots wear its hp down. dig: what a sand cell adds
 // to a bot's route cost (px of walking), the time and water it takes to shoot through.
@@ -25,12 +25,12 @@ export const SAND = Object.freeze({ hp: 18, dig: 200 });
 // lasts (0 = at once). dash: speed x1.5, puddles do not slow; nozzle: attack x2 anywhere (the zone's x2, not on top
 // of it); coat: shots do no damage; endless: shots cost no water; bucket: the tank fills up; heal: HP +50.
 export const ITEMS = Object.freeze([
-  Object.freeze({ id: 'dash', name: 'ダッシュぐつ', time: 8 }),
-  Object.freeze({ id: 'nozzle', name: 'ジャンボノズル', time: 8 }),
-  Object.freeze({ id: 'coat', name: 'レインコート', time: 5 }),
-  Object.freeze({ id: 'endless', name: 'むげんタンク', time: 8 }),
-  Object.freeze({ id: 'bucket', name: 'バケツ', time: 0 }),
-  Object.freeze({ id: 'heal', name: 'ばんそうこう', time: 0 }),
+  Object.freeze({ id: 'dash', time: 8 }),
+  Object.freeze({ id: 'nozzle', time: 8 }),
+  Object.freeze({ id: 'coat', time: 5 }),
+  Object.freeze({ id: 'endless', time: 8 }),
+  Object.freeze({ id: 'bucket', time: 0 }),
+  Object.freeze({ id: 'heal', time: 0 }),
 ]);
 // reach: px beyond the body radius that picks an item up; glow: the most glowing blocks at the start (1 or 2, at
 // random); hidden: the chance that a block that does not glow hides an item; relight: seconds after a glowing block
@@ -53,10 +53,10 @@ export const OBSTACLES = [
 ];
 export const ZONE = Object.freeze({ x: 600, y: 360, r: 78 });
 const PUDDLES = [
-  { id: 'home-blue', label: '西の水たまり', x: 225, y: 402, rx: 84, ry: 51, angle: -.35, phase: .12, capacity: 100, slow: .15 },
-  { id: 'home-orange', label: '東の水たまり', x: 975, y: 318, rx: 84, ry: 51, angle: Math.PI - .35, phase: .12, capacity: 100, slow: .15 },
-  { id: 'north', label: '北の水たまり', x: 551, y: 144, rx: 132, ry: 83, angle: -.17, phase: 5.5, capacity: 250, slow: .30 },
-  { id: 'south', label: '南の水たまり', x: 649, y: 576, rx: 132, ry: 83, angle: Math.PI - .17, phase: 5.5, capacity: 250, slow: .30 },
+  { id: 'home-blue', x: 225, y: 402, rx: 84, ry: 51, angle: -.35, phase: .12, capacity: 100, slow: .15 },
+  { id: 'home-orange', x: 975, y: 318, rx: 84, ry: 51, angle: Math.PI - .35, phase: .12, capacity: 100, slow: .15 },
+  { id: 'north', x: 551, y: 144, rx: 132, ry: 83, angle: -.17, phase: 5.5, capacity: 250, slow: .30 },
+  { id: 'south', x: 649, y: 576, rx: 132, ry: 83, angle: Math.PI - .17, phase: 5.5, capacity: 250, slow: .30 },
 ];
 // Each wall gets a partner rotated 180 degrees around the arena center.
 const mirrored = blocks => blocks.flatMap(o => [o, {
@@ -137,7 +137,7 @@ export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // Positional risk is independent of team ownership and is evaluated for each impact.
 export const incomingDamageMultiplier = a => a?.alive && (distance(a, ZONE) <= ZONE.r || a.tapId != null) ? CONFIG.vulnerableDamageMultiplier : 1;
 const puddleShapes = new WeakMap();
-function puddleShape(p) {
+export function puddleShape(p) {
   if (!puddleShapes.has(p)) {
     const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
     const points = Array.from({ length: 64 }, (_, i) => {
@@ -168,14 +168,24 @@ export function insidePuddle(a, p) {
   }
   return inside;
 }
+const finite = v => (Number.isFinite(v) ? v || 0 : 0);   // a finite number as it is (-0 as 0), anything else 0
 export function randomGenerator(seed) {
   return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
+// Where the segment a -> b enters rectangle r grown by pad: 0..1 along the segment, or null when it misses.
+// The sight, path and bullet tests all end here (tens of thousands of calls in a busy tick), so it makes no arrays.
 export function segmentRect(a, b, r, pad = 0) {
   let lo = 0, hi = 1;
-  for (const [start, delta, min, max] of [[a.x, b.x - a.x, r.x - pad, r.x + r.w + pad], [a.y, b.y - a.y, r.y - pad, r.y + r.h + pad]]) {
+  for (let axis = 0; axis < 2; axis++) {
+    const start = axis ? a.y : a.x, delta = axis ? b.y - a.y : b.x - a.x;
+    const min = (axis ? r.y : r.x) - pad, max = (axis ? r.y + r.h : r.x + r.w) + pad;
     if (Math.abs(delta) < 1e-9) { if (start < min || start > max) return null; }
-    else { let u = (min - start) / delta, v = (max - start) / delta; if (u > v) [u, v] = [v, u]; lo = Math.max(lo, u); hi = Math.min(hi, v); if (lo > hi) return null; }
+    else {
+      let u = (min - start) / delta, v = (max - start) / delta;
+      if (u > v) { const t = u; u = v; v = t; }
+      lo = Math.max(lo, u); hi = Math.min(hi, v);
+      if (lo > hi) return null;
+    }
   }
   return lo;
 }
@@ -201,16 +211,21 @@ function firstHit(list, a, p, pad, skip) {
   return best;
 }
 const centerOf = o => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+// How far along (dx, dy) from p a shot gets before the arena edge (BULLET_MARGIN inside the frame): at most `fraction`.
+function edgeFraction(p, dx, dy, fraction) {
+  for (const [start, delta, min, max] of [[p.x, dx, BULLET_MARGIN, CONFIG.width - BULLET_MARGIN],
+    [p.y, dy, BULLET_MARGIN, CONFIG.height - BULLET_MARGIN]]) {
+    if (delta > 0) fraction = Math.min(fraction, (max - start) / delta);
+    else if (delta < 0) fraction = Math.min(fraction, (min - start) / delta);
+  }
+  return fraction;
+}
 // Where a long-barrel beam from a ends: at a wall (it goes through sand, as advanceBullets does) or the arena edge.
 export function longRayEnd(a, aim, obstacles = a.obstacles || OBSTACLES) {
   const dx = Math.cos(aim) * WEAPONS[2].range, dy = Math.sin(aim) * WEAPONS[2].range;
   const end = { x: a.x + dx, y: a.y + dy }; let fraction = 1;
   for (const o of obstacles) { if (o.sand) continue; const hit = segmentRect(a, end, o, 2); if (hit !== null) fraction = Math.min(fraction, hit); }
-  for (const [start, delta, min, max] of [[a.x, dx, BULLET_MARGIN, CONFIG.width - BULLET_MARGIN],
-    [a.y, dy, BULLET_MARGIN, CONFIG.height - BULLET_MARGIN]]) {
-    if (delta > 0) fraction = Math.min(fraction, (max - start) / delta);
-    else if (delta < 0) fraction = Math.min(fraction, (min - start) / delta);
-  }
+  fraction = edgeFraction(a, dx, dy, fraction);
   return { x: a.x + dx * fraction, y: a.y + dy * fraction };
 }
 function validPosition(x, y, radius = CONFIG.radius, obstacles = OBSTACLES) {
@@ -318,8 +333,8 @@ export class Game {
       const team = id < 3 ? 0 : 1, role = id % 3;
       return { obstacles: this.obstacles, id, team, role, human: id === 0, name: ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'][id],
         x: team ? 1092 : 108, y: (team ? [360, 418, 302] : [360, 302, 418])[role], vx: 0, vy: 0, aim: team ? Math.PI : 0,
-        hp: CONFIG.health, water: CONFIG.initialWater, alive: true, cooldown: 0, hitFlash: 0, hitDirectionX: 0, hitDirectionY: 0,
-        firing: false, lastShotWeak: false, lastShotWeapon: 'normal', weapon: 'normal', weaponCooldowns: { normal: 0, splash: 0, long: 0 }, refilling: false, refillAmount: 0, puddleId: null, slowFactor: 1,
+        hp: CONFIG.health, water: CONFIG.initialWater, alive: true, cooldown: 0,
+        firing: false, lastShotWeak: false, lastShotWeapon: 'normal', weapon: 'normal', weaponCooldowns: { normal: 0, splash: 0, long: 0 }, puddleId: null, slowFactor: 1,
         flinch: 0, fireLock: 0, flinchGuard: 0, recoil: 0, recoilAim: 0, charge: 0, chargeAim: 0, tapId: null,
         ai: { refill: role === 1, goal: null, think: 0, waypoint: null, pathTime: 0, avoidSupplyUntil: 0, lastHp: CONFIG.health, mode: 'objective', duty: 'advance', aimTime: 0, aimTarget: null, aimAngle: 0, longEscape: null, phase: this.random() * Math.PI * 2 },
         buffs: { dash: 0, nozzle: 0, coat: 0, endless: 0 },   // seconds left of each item effect
@@ -494,12 +509,19 @@ export class Game {
     let cache = this.terrainCosts[a.team];
     if (!cache || this.time - cache.time > .7 || cache.signature !== signature) {
       const risk = nodes.map(p => this.terrainRisk(p, threats));
+      // an edge and its reverse share a midpoint: its risk and mud are worked out once
+      const mids = new Map();
+      const midOf = (i, e) => {
+        const key = Math.min(i, e.i) * nodes.length + Math.max(i, e.i);
+        if (!mids.has(key)) mids.set(key, { risk: this.terrainRisk(e.mid, threats), mud: this.mudAt(e.mid) });
+        return mids.get(key);
+      };
       cache = {
         time: this.time, signature, risk,
         edges: edges.map((list, i) => list.map(e => ({
           ...e,
-          risk: (risk[i] + risk[e.i] + this.terrainRisk(e.mid, threats) * 2) / 4,
-          mud: this.mudAt(e.mid)
+          risk: (risk[i] + risk[e.i] + midOf(i, e).risk * 2) / 4,
+          mud: midOf(i, e).mud
         })))
       };
       this.terrainCosts[a.team] = cache;
@@ -619,21 +641,25 @@ export class Game {
     ai.approach = { id: 'water-route', sourceId: p.id, x: p.x, y: p.y, until: this.time + 4 };
     return ai.approach;
   }
-  start() { if (this.state === 'ready') { this.state = 'playing'; this.emit('中央の陣地を確保しよう', 'start'); } }
+  start() { if (this.state === 'ready') this.state = 'playing'; }
   selectWeapon(a, id) {
     if (this.state !== 'playing' || !a.alive || !WEAPONS.some(w => w.id === id)) return false;
     if (a.weapon !== id) this.cancelCharge(a);
     a.weapon = id; return true;
   }
-  emit(text, type = 'info', team = null, extra = null) { this.events.push({ text, type, team, time: this.time, ...extra }); if (this.events.length > 15) this.events.shift(); }
+  emit(type, team = null, extra = null) { this.events.push({ type, team, time: this.time, ...extra }); if (this.events.length > 15) this.events.shift(); }
   remainingWater() { return [...this.puddles, ...this.taps].reduce((s, p) => s + p.water, 0); }
   // The pool that tap t pours into.
   puddleOf(t) { return this.puddles.find(p => p.id === t.puddleId); }
   usableTap(t) { return t.water > 1e-7 && this.puddleOf(t).water < this.puddleOf(t).capacity - 1e-7; }
+  // The usable tap within a's reach (tapRadius) that no other living body blocks (closer than 2 radii), if any.
+  tapInReach(a) {
+    return this.taps.find(t => this.usableTap(t) && distance(a, t) <= CONFIG.tapRadius
+      && !this.actors.some(b => b.alive && b.id !== a.id && distance(b, t) < CONFIG.radius * 2));
+  }
   remainingTime() { return Math.max(0, Math.min(CONFIG.duration, this.finaleEndsAt ?? CONFIG.duration) - this.time); }
   advanceEffects(dt) {
     this.effects = this.effects.filter(e => (e.life -= dt) > 0);
-    for (const a of this.actors) a.hitFlash = Math.max(0, a.hitFlash - dt);
     for (const o of this.blocks) if (o.hitFlash > 0) o.hitFlash = Math.max(0, o.hitFlash - dt);
   }
   longEscape(a, enemy, threats) {
@@ -769,8 +795,6 @@ export class Game {
     const anchor = [a, ...allies].filter(b => !b.human && b.water >= 25 && b.hp > 30 && b.recoil <= 1e-8)
       .sort((b, c) => (distance(b, ZONE) - (b.ai.duty === 'anchor' ? 80 : 0))
         - (distance(c, ZONE) - (c.ai.duty === 'anchor' ? 80 : 0)) || b.id - c.id)[0];
-    const supplyWorkers = allies.filter(b => b.tapId
-      || (!b.human && b.ai.refill && b.ai.goal && b.ai.goal.id !== 'zone'));
     const supplier = [a, ...allies].filter(b => !b.human && b !== anchor && b.hp > 30 && b.recoil <= 1e-8
       && (!this.stage || this.time >= (b.ai.supplyRetryAt || 0))
       && this.time >= b.ai.avoidSupplyUntil && (b.water < 25 || b.ai.refill && b.water < 60))
@@ -786,7 +810,7 @@ export class Game {
     }
     // Keep a combat-capable bot on the objective and limit support to one bot.
     if (unsafe || urgent || anchor === a || supplier !== a
-      || (!this.stage && supplyWorkers.some(b => b.human))) ai.refill = false;
+      || (!this.stage && allies.some(b => b.human && b.tapId))) ai.refill = false;
     ai.duty = ai.refill ? 'supply' : anchor === a ? 'anchor' : 'flank';
     ctx.anchor = anchor;
     ctx.waterAvailable = waterAvailable;
@@ -1170,7 +1194,6 @@ export class Game {
     if (this.state !== 'playing' || !Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(dt, .05);
     this.time = Math.min(CONFIG.duration, this.finaleEndsAt ?? CONFIG.duration, this.time + dt);
-    const oldOwner = this.zoneOwner;
     this.advanceEffects(dt);
     this.moveActors(dt, input);
     const live = this.actors.filter(a => a.alive);
@@ -1185,7 +1208,7 @@ export class Game {
     this.advanceBullets(dt);
     // Hits during bullet travel can defeat actors, so ownership is resolved again before scoring.
     this.updateZonePresence();
-    this.scoreZone(oldOwner, dt);
+    this.scoreZone(dt);
     this.checkEnd();
   }
   // In actor order: tick timers, read the control (player input or botControl), charge and move. Standing still
@@ -1198,17 +1221,14 @@ export class Game {
       a.fireLock = Math.max(0, a.fireLock - dt);
       a.flinchGuard = Math.max(0, a.flinchGuard - dt);
       for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] = Math.max(0, a.buffs[k] - dt);
-      const control = a.human ? { x: input.x || 0, y: input.y || 0, aim: input.aim ?? a.aim, shoot: !!input.shoot }
+      // the player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
+      const control = a.human ? { x: finite(input.x), y: finite(input.y), aim: Number.isFinite(input.aim) ? input.aim : a.aim, shoot: !!input.shoot }
         : this.botControl(a, dt);
-      const tap = Math.hypot(control.x, control.y) < 1e-8
-        ? this.taps.find(t => this.usableTap(t) && distance(a, t) <= CONFIG.tapRadius
-          && !this.actors.some(b => b.alive && b.id !== a.id && distance(b, t) < CONFIG.radius * 2)) : null;
+      const tap = Math.hypot(control.x, control.y) < 1e-8 ? this.tapInReach(a) : null;
       a.tapId = null;
       a.aim = control.aim;
       a.firing = control.shoot && !tap && a.recoil <= 1e-8;
       this.updateCharge(a, control.aim, dt);
-      a.refilling = false;
-      a.refillAmount = 0;
       const puddle = this.puddles.find(p => insidePuddle(a, p)), dash = a.buffs.dash > 0;
       a.slowFactor = puddle && !dash ? 1 - puddle.slow * puddle.water / puddle.capacity : 1;
       if (a.flinch > 1e-8) a.slowFactor = Math.min(a.slowFactor, CONFIG.flinchSpeed);
@@ -1273,7 +1293,7 @@ export class Game {
         if (!weak && w.id !== 'normal') {
           const duration = w.id === 'long' ? .42 : .32;
           this.effects.push({ kind: 'fire', weapon: w.id, x: a.x, y: a.y, aim: a.aim, team: a.team, owner: a.id,
-            range, spread: w.spread, speed, seed: this.nextBullet, life: duration, total: duration });
+            range, spread: w.spread, speed, seed: this.nextBullet, life: duration });
         }
         for (let i = 0; i < pellets; i++) {
           const angle = a.aim + (pellets === 1 ? 0 : (i / (pellets - 1) - .5) * w.spread);
@@ -1310,13 +1330,11 @@ export class Game {
         const amount = r.amount * ratio;
         r.a.water += amount;
         r.a.stats.refilled += amount;
-        r.a.refillAmount = amount / dt;
-        r.a.refilling = amount > .00001;
       }
       p.water = Math.max(0, p.water - wanted * ratio);
       if (wanted > 0 && p.water < 1e-7) {
         p.water = 0;
-        this.emit(`${p.label}が枯れた`, 'dry');
+        this.emit('dry');
       }
     }
     // The pool each actor stands in, after this tick's refills.
@@ -1344,15 +1362,11 @@ export class Game {
         }
       }
       if (instant) {
-        for (const [start, delta, min, max] of [[b.x, end.x - b.x, BULLET_MARGIN, CONFIG.width - BULLET_MARGIN],
-          [b.y, end.y - b.y, BULLET_MARGIN, CONFIG.height - BULLET_MARGIN]]) {
-          if (delta > 0) wall = Math.min(wall, (max - start) / delta);
-          else if (delta < 0) wall = Math.min(wall, (min - start) / delta);
-        }
+        wall = edgeFraction(b, end.x - b.x, end.y - b.y, wall);
         const fraction = Math.min(1, wall);
         this.effects.push({ kind: 'beam', x: b.x, y: b.y,
           endX: b.x + (end.x - b.x) * fraction, endY: b.y + (end.y - b.y) * fraction, team: b.team, owner: b.owner,
-          weapon: 'long', damage: b.damage, pierce: true, boosted: b.boosted, life: .24, total: .24 });
+          weapon: 'long', damage: b.damage, pierce: true, boosted: b.boosted, life: .24 });
         if (sand) for (const s of sand) if (s.t < fraction) this.damageBlock(s.o, b.damage);
       }
       b.hitIds ||= [];
@@ -1389,13 +1403,11 @@ export class Game {
     this.bullets = kept;
   }
   // The team holding the zone alone gains capture time; its members inside it earn the capture stat.
-  scoreZone(oldOwner, dt) {
+  scoreZone(dt) {
     if (this.zoneOwner !== null) {
       this.scores[this.zoneOwner] = Math.min(CONFIG.captureGoal, this.scores[this.zoneOwner] + dt);
       for (const a of this.actors) if (a.alive && a.team === this.zoneOwner
         && distance(a, ZONE) <= ZONE.r) a.stats.capture += dt;
-      if (oldOwner !== this.zoneOwner) this.emit(this.zoneOwner === 0 ? 'ブルーチームが確保中' : 'オレンジチームが確保中',
-        'capture', this.zoneOwner);
     }
   }
   // Elimination, a full capture or the time limit ends the round; once all water is gone a short finale starts.
@@ -1413,7 +1425,7 @@ export class Game {
       if (this.finaleEndsAt === null && this.remainingWater() <= 1e-7
         && this.actors.filter(a => a.alive).every(a => !hasWaterShot(a))) {
         this.finaleEndsAt = Math.min(CONFIG.duration, this.time + CONFIG.finaleDuration);
-        this.emit(`水が尽きた！ 最後の${Math.ceil(this.remainingTime() - 1e-8)}秒、陣地を奪え`, 'finale');
+        this.emit('finale');
       }
       if (this.finaleEndsAt !== null && this.time >= this.finaleEndsAt - 1e-8) {
         this.time = this.finaleEndsAt;
@@ -1427,15 +1439,14 @@ export class Game {
     // a raincoat (item) sheds the shot: it lands, but does no damage and no flinch
     const guarded = target?.buffs.coat > 0;
     const damage = guarded ? 0 : b.damage * incomingDamageMultiplier(target);
-    this.effects.push({ x, y, team: b.team, owner: b.owner, seed: b.id, dx, dy, damage, weapon: b.weapon, weak: b.weak, life: duration, total: duration, kind: target ? 'hit' : 'splash' });
+    this.effects.push({ x, y, team: b.team, owner: b.owner, seed: b.id, dx, dy, damage, weapon: b.weapon, weak: b.weak, life: duration, kind: target ? 'hit' : 'splash' });
     if (target) {
-      target.hp = Math.max(0, target.hp - damage); target.hitFlash = .13;
+      target.hp = Math.max(0, target.hp - damage);
       if (!b.weak && !guarded && target.hp > 0 && target.flinchGuard <= 1e-8) {
         this.cancelCharge(target);
         target.flinch = CONFIG.flinchDuration; target.fireLock = CONFIG.fireLockDuration;
         target.flinchGuard = CONFIG.flinchDuration + CONFIG.flinchImmunity;
       }
-      target.hitDirectionX = dx; target.hitDirectionY = dy;
       this.actors[b.owner].stats.hits++;
       this.combatEvents.push({ id: ++this.combatSequence, owner: b.owner, target: target.id, targetName: target.name, x, y, dx, dy, damage, weapon: b.weapon, weak: b.weak, guarded, killed: target.hp === 0 });
       if (this.combatEvents.length > 64) this.combatEvents.shift();
@@ -1443,8 +1454,7 @@ export class Game {
         target.alive = false; target.vx = target.vy = 0; target.tapId = null; this.cancelCharge(target);
         this.discardedWater += target.water; target.water = 0;
         this.actors[b.owner].stats.kills++;
-        this.emit(`${this.actors[b.owner].name} が ${target.name} を倒した`, 'kill', b.team);
-        this.effects.push({ x: target.x, y: target.y, team: target.team, owner: b.owner, seed: b.id, dx, dy, life: .95, total: .95, kind: 'out' });
+        this.effects.push({ x: target.x, y: target.y, team: target.team, owner: b.owner, seed: b.id, dx, dy, life: .95, kind: 'out' });
       }
     }
   }
@@ -1459,7 +1469,7 @@ export class Game {
     if (i >= 0) this.obstacles.splice(i, 1);
     this.blockVersion++;
     const { x, y } = centerOf(o);
-    this.effects.push({ kind: 'crumble', x, y, item: o.item, glow: o.glow, life: .5, total: .5 });
+    this.effects.push({ kind: 'crumble', x, y, item: o.item, glow: o.glow, life: .5 });
     if (o.item) this.items.push({ id: this.nextItem++, kind: o.item, x, y });
     if (o.glow) this.relightAt.push(this.time + ITEM_RULES.relight);
     o.item = null;
@@ -1480,7 +1490,7 @@ export class Game {
     while (this.relightAt.length && this.time >= this.relightAt[0] - 1e-9) {
       this.relightAt.shift();
       const o = this.lightBlock();
-      if (o) this.effects.push({ kind: 'glow', ...centerOf(o), life: .5, total: .5 });
+      if (o) this.effects.push({ kind: 'glow', ...centerOf(o), life: .5 });
     }
   }
   // Walking over an item takes it (the nearest living actor in reach, the first in actor order on a tie). The list
@@ -1507,8 +1517,8 @@ export class Game {
       this.initialTotalWater += add;
     } else if (it.kind === 'heal') a.hp = Math.min(CONFIG.health, a.hp + ITEM_RULES.heal);
     else a.buffs[it.kind] = item.time;
-    this.effects.push({ kind: 'item', item: it.kind, x: it.x, y: it.y, owner: a.id, life: .5, total: .5 });
-    this.emit(`${a.name} が ${item.name} をひろった`, 'item', a.team, { actor: a.id, item: it.kind });
+    this.effects.push({ kind: 'item', item: it.kind, x: it.x, y: it.y, owner: a.id, life: .5 });
+    this.emit('item', a.team, { actor: a.id, item: it.kind });
   }
   updateZonePresence() {
     const presence = [0, 0];

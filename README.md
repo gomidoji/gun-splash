@@ -10,15 +10,15 @@
 
 ## 特徴
 
-- 16ビット機風のドット絵と、ゲームのために作曲した音楽・効果音。
+- 16ビット機風のドット絵と、当時の雰囲気を再現した音楽・効果音。
 - 3対3のBOT戦。仲間も敵も、水の補給、陣地の取り合い、かくれて撃つ、を自分で考えて動きます。
 - PCとスマホ・タブレットのブラウザで遊べます。1ファイル版は、インターネットにつながっていなくても動きます。
 - ふりがな付きの取扱説明書が、ゲームの中で読めます。
-- 画面の読み上げと「動きをへらす」設定に対応しています。
+- 画面の読み上げと、酔い防止のため「動きをへらす」設定に対応しています。
 
 ## 遊び方
 
-いちばん手軽なのは、上の「ブラウザですぐ遊ぶ」です。手元で動かすときは、Node.js 22 以上で次を実行し、ブラウザで http://127.0.0.1:4173 を開きます。
+上の「ブラウザですぐ遊ぶ」ですぐに遊ぶことができます。手元で動かすときは、Node.js 22以上で次を実行し、ブラウザで http://127.0.0.1:4173 を開きます。
 
 ```sh
 git clone https://github.com/gomidoji/gun-splash.git
@@ -32,13 +32,13 @@ npm start
 npm run build    # play.html ができます
 ```
 
-最近の Chrome、Edge、Safari、Firefox 向けです。音ははじめOFFです（起動画面の「あそぶ（音あり）」で始めるか、［設定］でONにします）。
+最新の Chrome、Edge、Safari、Firefox 向けです。音ははじめOFFです（起動画面の「あそぶ（音あり）」で始めるか、［設定］でONにします）。
 
 ## ルール
 
 - あなた＋仲間のBOT2体（BLUE）と、BOTの3体（ORANGE）の対戦。1試合は90秒です。
 - 中央の陣地を合計30秒確保するか、相手を全滅させれば勝ち。時間切れのときは確保時間の長いほうが勝ちです。
-- 水鉄砲は水を使います。水たまりに入るとタンクに補給でき、ポンプのそばで止まると水たまりに水を足せます。ステージの水には限りがあり、なくなると最後の15秒になります。
+- 水鉄砲は水を使います。水たまりに入るとタンクに補給でき、ポンプのそばで止まると水たまりに水を足せます。ステージの水には限りがあり、なくなるとそこから最後の15秒の攻防がはじまります。
 - 武器は3種類です。
   - **ノーマル**：中距離の連射
   - **スプラッシュ**：近距離に広がる散弾
@@ -66,15 +66,16 @@ npm run build    # src/ から 1ファイル版の play.html を作る
 npm run fonts    # フォント（src/fonts/）とゲーム画面の文字データを作り直す（要インターネット）
 ```
 
-### ファイルの地図
+### ファイルマップ
 
 | 場所 | 中身 |
 |---|---|
 | `src/game.mjs` | ルール、ステージ、BOT の考え方（ブラウザに依存しないので、テストから直接動かせます） |
 | `src/app.mjs` | 試合と画面のつなぎ、ステージの進みぐあいの保存 |
+| `src/js/store.js` | 保存したデータの読み書きと、ゲームと説明書間のメッセージ処理 |
 | `src/js/core.js` | 描画、入力、音、画面の切り替えの土台 |
 | `src/js/title.js`, `play.js`, `result.js` | タイトル・ステージ選択、試合、リザルトの各画面 |
-| `src/js/shell.js` | 起動画面、設定、説明書の呼び出しなど、ゲーム画面の外側 |
+| `src/js/shell.js` | 起動画面、設定、説明書の呼び出しなど、ゲーム画面の外側の処理 |
 | `src/js/sprites*.js`, `bgm*.js` | ドット絵と音楽（どちらもテキストのデータ） |
 | `src/manual.html`, `src/js/manual.js` | 取扱説明書 |
 | `tests/` | テスト（`node --test`） |
@@ -87,7 +88,7 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 |---|---|
 | `?seed=N` | 試合の乱数を固定し、毎回同じ試合にする |
 | `?unlock=1` | すべてのステージを開く（進みぐあいは保存しない） |
-| `?auto=1` | 自分（YOU）も BOT にする |
+| `?auto=1` | 自分（YOU）も BOT にする（勝っても次のステージは開かない） |
 | `?debug=1` | 開発用の警告とモック切り替えパネルを出す |
 | `?mock=1` | 各画面を決まったデータで表示する（`#画面/状態` で直接開ける） |
 
@@ -95,19 +96,39 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 
 - ゲーム画面の文字は、かなと、決まった44字の漢字だけです（`src/js/core.js` の `KANJI`）。
 - 取扱説明書の漢字には、すべてふりがなを付けます。新しい漢字や熟語を使うときは、`src/js/manual.js` の `RUBY` に読みを足します。
-- フォントは、ゲームと説明書で使う文字だけを収めたサブセットです。ゲーム画面の文字は、そのフォントの輪郭から作った点のデータ（`src/js/j16-atlas.js`）で描くので、どの端末でも同じ見た目になります。新しい文字を使う文を足したら `npm run fonts` を実行します（必要なときはテスト時に通知されます）。
+- フォントは、ゲームと説明書で使う文字だけを収めたサブセットです。ゲーム画面の文字は、そのフォントの輪郭から作った点のデータ（`src/js/j16-atlas.js`）で描くので、どの端末でも同じ見た目になります。新しい文字を使う文を足すと、フォントを作り直すまで `tests/fonts.test.mjs` のテストが落ちます。フォントとその点のデータは、メンテナーが `npm run fonts` で作り直します（`src/fonts/sha256.txt` に、作ったファイルのハッシュが残ります）。
 
 ## 参加のしかた
 
 Issue や Pull Request を歓迎します。
 
-- Pull Request の前に `npm test` が通ることを確かめてください。
+- Pull Request の前に `npm test` が通ることを確かめてください。新しい文字を使い `tests/fonts.test.mjs` のテストだけが落ちるときは、そのままでかまいません。
+- `src/fonts/` と `src/js/j16-atlas.js` は、Pull Request に入れないでください。中身を目で確かめられないファイルなので、メンテナーが作り直します。
 - 大きな変更（ルール、ステージ、BOT の強さなど）は、先に Issue で相談してもらえると助かります。
 - 文を足すときは、上の「文字の決まり」に沿ってください。
+- セキュリティの問題は、公開の Issue に書かずに、[SECURITY.md](SECURITY.md) の方法で知らせてください。
+
+## フォークして自分のアレンジ版を作る人へ
+
+フォークして、自分なりにアレンジした版を公開するのは大歓迎です。そのとき役に立つことをまとめます。
+
+- **フォントの作り直し**：フォーク先では、あなたがメンテナーです。新しい文字を使ったら、自分で `npm run fonts` を実行してください（インターネット環境が要ります）。同梱のフォントはどれも OFL 1.1 で、改変版に元の名前を使えなくする「予約フォント名」はないので、作り直したものもそのまま配れます。
+- **リポジトリの場所**：`package.json` の `homepage`、`repository`、`bugs` を、自分のリポジトリに書きかえてください。`play.html` の先頭に入るリポジトリの場所は、ここから取られます。
+- **保存データの名前**：保存データは `gs-` で始まる名前で localStorage に入ります（`src/js/` で `'gs-` を検索すると見つかります）。本家と同じサイトに置くと保存データを共有してしまうので、名前の先頭を自分のものに変えてください。テスト（`tests/store.test.mjs`）にも同じ名前があります。
+- **ネットにつながる機能**：ゲームのページは、外部と通信できない設定（Content-Security-Policy）にしてあります。オンラインの機能を足すときは、`src/index.html`、`src/manual.html`、`standalone.mjs` の `CSP` と、それを確かめるテスト（`tests/pages.test.mjs`、`tests/standalone.test.mjs`）を、必要なぶんだけ広げてください。
+- **名前とライセンス**：下の「ライセンス」のとおり、名前を変えるか、改造版だとわかるように書いてください。`LICENSE` の著作権表示は残し、自分の分を足してください。
 
 ## プライバシー
 
-このゲームは、遊んでいるあいだ外部と通信しません。ステージの進みぐあいと設定は、お使いのブラウザの中（localStorage）にだけ保存されます。
+このゲームは、遊んでいるあいだ外部と通信しません。ページ自身が、外部との通信をブラウザに禁じさせる設定（Content-Security-Policy）を持っています。
+
+ステージの進みぐあい、設定、説明書のメモ欄に書いた文字は、お使いのブラウザの中（localStorage）にだけ保存されます。ただし、同じサイトに置かれたほかのページ（1ファイル版をパソコンで開いたときは、パソコンにあるほかの HTML ファイル）からは読み書きできます。メモ欄に大事なことは書かないでください。
+
+## 公式の配布元
+
+公式のものは、このリポジトリと、上の「ブラウザですぐ遊ぶ」のリンクだけです。ほかの場所にある `play.html` は、だれかが中身を変えているかもしれません。
+
+1ファイル版の `play.html` は、先頭に、バージョンとこのリポジトリの場所が書いてあり、ライセンスの全文も入っています。同じコミットから `npm run build` で作ると、どのパソコンでも 1 バイトも違わないファイルになります。このリポジトリの Releases に `play.html` を出すときは、もとのコミット（タグ）と SHA-256 を添えるので、手元のファイルを見くらべて確かめられます。
 
 ## 動画・配信について
 
@@ -115,7 +136,9 @@ Issue や Pull Request を歓迎します。
 
 ## ライセンス
 
-[MIT License](LICENSE)。
+[MIT License](LICENSE)。ゲームの中の「©199X GUN SPLASH PROJECT」や「禁無断転載」という表記は、復刻版という設定の演出で、実際のライセンスは MIT です。
+
+ライセンスが認めているのは、このリポジトリにあるもの（コード、ドット絵、音楽）を使うことです。名前については何も決めていません。改造したものを公式の「ガン・スプラッシュ」として配ったり、作者が配っているように見せたりしないでください。改造版を公開するときは、名前を変えるか、改造版だとわかるように書いてください。
 
 `src/fonts/` に同梱しているフォント（DotGothic16、BIZ UDPGothic、Dela Gothic One、M PLUS Rounded 1c）は、どれも [SIL Open Font License 1.1](https://openfontlicense.org/) です。それぞれのライセンス文は同じフォルダーの `*-OFL.txt` にあります。
 
@@ -191,6 +214,7 @@ npm run fonts    # rebuild the fonts (src/fonts/) and the in-game text glyphs (n
 |---|---|
 | `src/game.mjs` | Rules, stages and the bots' decisions (no browser needed, so the tests run it directly) |
 | `src/app.mjs` | Glue between the match and the screens; saves the stage progress |
+| `src/js/store.js` | Reading and writing saved data, and the messages between the game and its manual (values from outside are checked here before they are used) |
 | `src/js/core.js` | The base for drawing, input, sound and screen changes |
 | `src/js/title.js`, `play.js`, `result.js` | The title / stage select, match and result screens |
 | `src/js/shell.js` | Everything around the game screen: the start screen, settings, opening the manual |
@@ -206,7 +230,7 @@ Add them after `src/index.html`. They spoil the special stage, so the player-fac
 |---|---|
 | `?seed=N` | Fixes the match's random numbers, so every match plays the same |
 | `?unlock=1` | Opens every stage (the progress is not saved) |
-| `?auto=1` | Makes you (YOU) a bot too |
+| `?auto=1` | Makes you (YOU) a bot too (a win does not open the next stage) |
 | `?debug=1` | Shows developer warnings and the mock switcher panel |
 | `?mock=1` | Shows each screen with fixed data (open one directly with `#screen/state`) |
 
@@ -214,19 +238,39 @@ Add them after `src/index.html`. They spoil the special stage, so the player-fac
 
 - In-game text uses kana and a fixed set of 44 kanji only (`KANJI` in `src/js/core.js`).
 - Every kanji in the manual gets a reading. When you use a new kanji or compound, add its reading to `RUBY` in `src/js/manual.js`.
-- The fonts are subsets that hold only the characters the game and the manual use. The in-game text is drawn from dot glyphs made from that font's outlines (`src/js/j16-atlas.js`), so it looks the same on every device. After adding text with new characters, run `npm run fonts` (the tests tell you when).
+- The fonts are subsets that hold only the characters the game and the manual use. The in-game text is drawn from dot glyphs made from that font's outlines (`src/js/j16-atlas.js`), so it looks the same on every device. Text with new characters makes the tests in `tests/fonts.test.mjs` fail until the fonts are rebuilt. The maintainer rebuilds the fonts and the dot glyphs with `npm run fonts` (`src/fonts/sha256.txt` keeps the hashes of the files it made).
 
 ### Contributing
 
 Issues and pull requests are welcome.
 
-- Make sure `npm test` passes before opening a pull request.
+- Make sure `npm test` passes before opening a pull request. If only the tests in `tests/fonts.test.mjs` fail because your text uses new characters, leave it.
+- Please do not put `src/fonts/` or `src/js/j16-atlas.js` in a pull request. They cannot be reviewed by eye, so the maintainer rebuilds them.
 - For big changes (rules, stages, bot strength and the like), please open an issue first so we can talk it over.
 - When you add text, follow the text rules above.
+- Please do not report a security problem in a public issue. See [SECURITY.md](SECURITY.md).
+
+### Making your own version from a fork
+
+You are very welcome to fork the game and publish your own take on it. Some things that help:
+
+- **Rebuilding the fonts**: in your fork, you are the maintainer. When you use new characters, run `npm run fonts` yourself (it needs the internet). The bundled fonts are all under OFL 1.1 with no Reserved Font Name, so you can ship the rebuilt files as they are.
+- **Where your repository is**: change `homepage`, `repository` and `bugs` in `package.json` to your own repository. The address at the top of `play.html` comes from there.
+- **Names of the saved data**: saved data goes into localStorage under names that start with `gs-` (search `src/js/` for `'gs-` to find them). On the same site as the original, your version would share the saved data, so change the start of the names to your own. The same names appear in the tests (`tests/store.test.mjs`).
+- **Features that use the network**: the game's pages carry a setting (a Content-Security-Policy) that blocks any connection to other servers. To add an online feature, widen it as far as you need in `src/index.html`, `src/manual.html` and `CSP` in `standalone.mjs`, and in the tests that check it (`tests/pages.test.mjs`, `tests/standalone.test.mjs`).
+- **Name and license**: as the License section below says, rename it or say clearly that it is modified. Keep the copyright notice in `LICENSE` and add your own.
 
 ### Privacy
 
-The game does not talk to any server while you play. Your stage progress and settings are stored only in your own browser (localStorage).
+The game does not talk to any server while you play. The page itself carries a setting (a Content-Security-Policy) that makes the browser refuse any such connection.
+
+Your stage progress, your settings and anything you type on the manual's memo page are stored only in your own browser (localStorage). Other pages of the same site can read and change them, though (for the single-file version opened on a computer: other HTML files on that computer). Do not write anything important on the memo page.
+
+### Official copies
+
+The only official ones are this repository and the "Play it in your browser" link above. A `play.html` from anywhere else may have been changed by someone.
+
+The single-file `play.html` starts with its version and the address of this repository, and carries the full license text. Built with `npm run build` from the same commit, it is the same file on every computer, byte for byte. When a `play.html` is published on this repository's Releases page, it comes with its commit (the tag) and its SHA-256, so you can check a copy against it.
 
 ### Videos and streaming
 
@@ -234,6 +278,8 @@ Feel free to post gameplay videos and to stream the game.
 
 ### License
 
-[MIT License](LICENSE).
+[MIT License](LICENSE). The "©199X GUN SPLASH PROJECT" and "禁無断転載" (all rights reserved) lines inside the game are part of the re-release fiction; the real license is MIT.
+
+The license is about using what is in this repository (the code, the pixel art and the music). It says nothing about the name. Please do not present a modified build as the official Gun Splash (ガン・スプラッシュ), or as something its author distributes: rename it, or say clearly that it is modified.
 
 The fonts bundled in `src/fonts/` (DotGothic16, BIZ UDPGothic, Dela Gothic One, M PLUS Rounded 1c) are all under the [SIL Open Font License 1.1](https://openfontlicense.org/). Their license texts are the `*-OFL.txt` files in the same folder.

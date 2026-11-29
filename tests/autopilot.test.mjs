@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, STAGES } from '../src/game.mjs';
-import { accountedWater } from './helpers.mjs';
+import { conserved } from './helpers.mjs';
 
 const dt = 1 / 60;
 const pose = g => g.actors.map(a => [a.x, a.y, a.hp, a.water, a.alive, a.weapon, a.stats.shots]);
@@ -80,8 +80,7 @@ for (const stage of STAGES) {
     for (let i = 0; i < 5600 && g.state === 'playing'; i++) g.update(dt, {});
     assert.equal(g.state, 'ended');
     assert.ok(['全滅', '陣地を30秒確保', 'タイムアップ', '最終局面終了'].includes(g.reason));
-    const total = accountedWater(g);
-    assert.ok(Math.abs(total - g.initialTotalWater) < .001);
+    conserved(g);
     assert.ok(g.actors[0].stats.shots > 0);
     assert.equal(g.actors[0].human, true);
   });

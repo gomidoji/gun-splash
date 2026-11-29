@@ -32,6 +32,35 @@ test('JS: regular expressions are kept whole; a "/" after a value divides', () =
   assert.equal(stripJs('f(/x/, typeof /y/)'), 'f(/x/, typeof /y/)\n');
 });
 
+test('JS: a "/" after a postfix ++ / -- divides; after the head of an if / while / for it starts a regex', () => {
+  // read wrongly, the rest of the first line became a "regex" and the comment after it became code
+  assert.equal(stripJs('a++ / 2; // not code / here\nb()'), 'a++ / 2;\nb()\n');
+  assert.equal(stripJs('x = a-- / b / c // d'), 'x = a-- / b / c\n');
+  assert.equal(stripJs('x = a + ++b / 2 // c'), 'x = a + ++b / 2\n');
+  assert.equal(stripJs('if (x) /a  b/.test(y) // c\nz'), 'if (x) /a  b/.test(y)\nz\n');
+  assert.equal(stripJs('while (i--) /a  b/.exec(s);'), 'while (i--) /a  b/.exec(s);\n');
+  assert.equal(stripJs('for await (const x of y) /a  b/.test(x)'), 'for await (const x of y) /a  b/.test(x)\n');
+  // a call or a property named like a keyword is still a value
+  assert.equal(stripJs('f(x) / 2 / y // c'), 'f(x) / 2 / y\n');
+  assert.equal(stripJs('o.if (x) / 2 / y // c'), 'o.if (x) / 2 / y\n');
+});
+
+test('JS: every line terminator of the language ends a // comment and a line', () => {
+  const LS = String.fromCharCode(0x2028), PS = String.fromCharCode(0x2029);
+  assert.equal(stripJs('a // c\rb'), 'a\nb\n');
+  assert.equal(stripJs('a // c' + LS + 'b'), 'a\nb\n');
+  assert.equal(stripJs('a /* x' + PS + 'y */ b'), 'a\nb\n');
+  assert.equal(stripJs('a // c\r\nb\r\n'), 'a\nb\n');
+});
+
+test('JS: the language\'s other spaces are white space, not part of a name', () => {
+  const WIDE = String.fromCharCode(0x3000), THIN = String.fromCharCode(0x2009);
+  // read as a name, "return" + a full-width space would hide the keyword and turn the regex after it into a division
+  assert.equal(stripJs('return' + WIDE + '/a  b/.test(s) // c'), 'return /a  b/.test(s)\n');
+  assert.equal(stripJs('a' + THIN + '=' + WIDE + WIDE + 'b'), 'a = b\n');
+  assert.equal(stripJs("s = '" + WIDE + "'"), "s = '" + WIDE + "'\n", 'inside a string it stays');
+});
+
 test('JS: spacing that tells tokens apart is kept', () => {
   assert.equal(stripJs('a + +b; c - -d; return  x; else   if (y) z'), 'a + +b; c - -d; return x; else if (y) z\n');
 });
@@ -40,11 +69,20 @@ test('JS: an unterminated literal is an error, not a guess', () => {
   assert.throws(() => stripJs("a = 'open\nb"), /unterminated string/);
   assert.throws(() => stripJs('a = `open'), /unterminated template/);
   assert.throws(() => stripJs('a /* open'), /unterminated comment/);
+  assert.throws(() => stripJs("s = 'one \\\ntwo'"), /continued over a line break/);
 });
 
 test('CSS: comments and indentation go, strings stay', () => {
   const css = '/* head */\n.a {\n  content: "/* kept */";  /* gone */\n  color: red;\n}\n\n.b .c { x: 1 }\n';
   assert.equal(stripCss(css), '.a {\ncontent: "/* kept */";\ncolor: red;\n}\n.b .c { x: 1 }\n');
+});
+
+test('CSS: a comment with no space on either side is an error (gone or a space, either can change the rule)', () => {
+  assert.throws(() => stripCss('.a/**/.b { x: 1 }'), /CSS comment with no space next to it/);
+  assert.throws(() => stripCss('.a { margin: 1px/* gap */2px }'), /CSS comment with no space next to it/);
+  assert.equal(stripCss('.a /* note */.b { x: 1 }'), '.a .b { x: 1 }\n');
+  assert.equal(stripCss('.a { x: 1 }/* tail */'), '.a { x: 1 }\n');
+  assert.equal(stripCss('/* head */.a { x: 1 }'), '.a { x: 1 }\n');
 });
 
 test('HTML: comments go, inline scripts and styles are stripped, others are left alone', () => {

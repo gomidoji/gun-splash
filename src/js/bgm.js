@@ -5,7 +5,7 @@
  * look-ahead sequencer on core's AudioContext (GS.audioNodes). The sound follows a 16-bit console's sampling sound chip:
  * one voice per channel (a new note keys the last one off), sampled-sounding instruments built from oscillators
  * and noise with ADSR envelopes, per-channel pan, one echo unit (feedback delay + low-pass) and a soft low-pass
- * on the whole bus. Effects (GS.sfx) are unchanged; BGM has its own bus under the same master volume.
+ * on the whole bus. Effects (GS.sfx) go straight to the master; BGM has its own bus under the same master volume.
  *
  * Scenes: a screen's def.bgm(state, params) returns a track id, null (fade out), 'pause' (hold the current
  * track) or undefined (leave it); core's GS.go asks it after enter(). The request is kept while 音 or おんがく is

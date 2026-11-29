@@ -1,6 +1,6 @@
 /* ガン・スプラッシュ 復刻版 — ROM core
  * Plain classic script. Registers everything on window.GS.
- * Layers: bg1 / bg2 / obj / hud (256x224 each) -> composite (fx) -> #rom canvas (integer scale by shell).
+ * Layers: bg1 / bg2 / obj / hud (256x224 each) -> composite (fx) -> #rom canvas (scaled by shell).
  */
 (function () {
   'use strict';
@@ -106,36 +106,9 @@
     grid: false, manualOpen: false, settingsOpen: false, subtitles: false,
   }, GS.state || {});
 
-  // Saved viewer settings (localStorage, JSON) for shell.js and manual.js. Only the keys of `defaults` are read, and a
-  // saved value is kept only when it fits: for a boolean default a boolean; for a key in `choices` one of its values
-  // (an array) or a string its RegExp matches; otherwise a value of the default's type. Anything else (an old,
-  // hand-edited or foreign entry: under file:// all local pages share one localStorage) falls back to the default,
-  // so a bad entry can never stop a page from starting.
-  GS.loadPrefs = function (key, defaults, choices) {
-    const out = Object.assign({}, defaults);
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { /* storage unavailable or not JSON */ }
-    if (!saved || typeof saved !== 'object') return out;
-    Object.keys(defaults).forEach(k => {
-      if (!Object.prototype.hasOwnProperty.call(saved, k)) return;
-      const v = saved[k], d = defaults[k], c = choices && choices[k];
-      const ok = typeof d === 'boolean' ? typeof v === 'boolean'
-        : Array.isArray(c) ? c.indexOf(v) >= 0
-        : c instanceof RegExp ? typeof v === 'string' && c.test(v)
-        : typeof v === typeof d;
-      if (ok) out[k] = v;
-    });
-    return out;
-  };
-  // ... and the write (JSON). Where storage is unavailable the values last while the page is open.
-  GS.savePrefs = function (key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ }
-  };
-
   // ---------------------------------------------------------------------
-  // Boot gate. Every page that loads this script brings the game rules (index.html and manual.html, both marked
-  // <html data-live>): the ES-module bridge app.mjs (or manual.html's own module; deferred, so after every classic
-  // script) calls GS.installApp(app). Until then the ROM loop (GS.boot), the launcher's power-on and the hash
+  // Boot gate. Every page that loads this script brings the game rules (index.html and manual.html): the ES-module
+  // bridge app.mjs (or manual.html's own module; deferred, so after every classic script) calls GS.installApp(app). Until then the ROM loop (GS.boot), the launcher's power-on and the hash
   // routes wait. Classic scripts that need the real rules (e.g. stage data from game.mjs) register
   // GS.whenReady(fn): fn(app) runs once, in registration order, inside installApp — before GS.boot resolves and
   // before the first ROM frame. A fn registered after installApp runs at once.
@@ -315,29 +288,28 @@
     }
     return out;
   }
+  // The outline pixels of that ellipse, each once: fn(x, dy), offsets from the centre.
+  function rim(rx, ry, fn) {
+    const s = spans(rx, ry);
+    for (let j = 0; j < s.length; j++) {
+      const hw = s[j], prev = j > 0 ? s[j - 1] : -1, next = j < s.length - 1 ? s[j + 1] : -1;
+      for (let x = Math.max(0, Math.min(hw, Math.min(prev, next) + 1)); x <= hw; x++) { fn(x, j - ry); if (x) fn(-x, j - ry); }
+    }
+  }
   function shapeE(c, cx, cy, rx, ry, cl, opts) {
     opts = opts || {};
     cx = R(cx); cy = R(cy); rx = Math.max(0, R(rx)); ry = Math.max(0, R(ry));
     const cc = col(cl); chk(cc); c.fillStyle = cc;
     const a0 = c.globalAlpha; if (opts.half) c.globalAlpha = a0 * 0.5;
-    const s = spans(rx, ry);
     if (opts.fill) {
+      const s = spans(rx, ry);
       for (let j = 0; j < s.length; j++) c.fillRect(cx - s[j], cy - ry + j, s[j] * 2 + 1, 1);
     } else {
       const dash = dashOf(opts.dash), per = dash ? dash[0] + dash[1] : 0, off = opts.dashOffset || 0, rm = (rx + ry) / 2 || 1;
-      for (let j = 0; j < s.length; j++) {
-        const hw = s[j], prev = j > 0 ? s[j - 1] : -1, next = j < s.length - 1 ? s[j + 1] : -1;
-        const m = Math.min(hw, Math.min(prev, next) + 1), dy = j - ry;
-        for (let x = Math.max(0, m); x <= hw; x++) {
-          for (const sgn of x === 0 ? [1] : [1, -1]) {
-            if (dash) {
-              let a = Math.atan2(dy, sgn * x); if (a < 0) a += Math.PI * 2;
-              if (((F(a * rm + off) % per) + per) % per >= dash[0]) continue;
-            }
-            c.fillRect(cx + sgn * x, cy + dy, 1, 1);
-          }
-        }
-      }
+      rim(rx, ry, (x, dy) => {
+        if (dash) { let a = Math.atan2(dy, x); if (a < 0) a += Math.PI * 2; if (((F(a * rm + off) % per) + per) % per >= dash[0]) return; }
+        c.fillRect(cx + x, cy + dy, 1, 1);
+      });
     }
     c.globalAlpha = a0;
   }
@@ -508,21 +480,23 @@
   const F8THIN = new Set(['©']); // 1px strokes with 1px counters: edge only on the outside
   function textAlignX(x, w, align) { return align === 'center' ? x - (w >> 1) : align === 'right' ? x - w : x; }
 
-  GS.text8 = function (c, str, x, y, opts) {
-    opts = opts || {};
-    const s = Array.from(String(str)), st = resolveSet(opts.set), style = opts.style || 'shadow';
-    const w = s.length * 8; let dx = R(textAlignX(x, w, opts.align)); y = R(y);
+  // One fixed-pitch run (text8 / digits16 / banner): spaces are skipped, each glyph is painted once by
+  // paint(ch, st, arg) and kept in glyphCache (1px margin, hence the -1). Returns the width.
+  function glyphRun(c, str, x, y, adv, align, tag, st, arg, paint) {
+    const s = Array.from(String(str)), w = s.length * adv; let dx = R(textAlignX(x, w, align)); y = R(y);
     for (const ch of s) {
       if (ch !== ' ') {
-        const key = 'f8|' + ch + '|' + st.key + '|' + style;
+        const key = tag + ch + '|' + st.key + '|' + arg;
         let g = glyphCache.get(key);
-        if (!g) { const bm = f8glyph(ch); g = paintBitmap(8, 8, (i, j) => bm[j][i], () => st.body, style === 'plain' ? null : st.edge, style, 1, F8THIN.has(ch)); glyphCache.set(key, g); }
+        if (!g) { g = paint(ch, st, arg); glyphCache.set(key, g); }
         c.drawImage(g, dx - 1, y - 1);
       }
-      dx += 8;
+      dx += adv;
     }
     return w;
-  };
+  }
+  const paintF8 = (ch, st, style) => { const bm = f8glyph(ch); return paintBitmap(8, 8, (i, j) => bm[j][i], () => st.body, style === 'plain' ? null : st.edge, style, 1, F8THIN.has(ch)); };
+  GS.text8 = function (c, str, x, y, opts) { opts = opts || {}; return glyphRun(c, str, x, y, 8, opts.align, 'f8|', resolveSet(opts.set), opts.style || 'shadow', paintF8); };
 
   // D16: 8x16 digits (F8 doubled vertically; top half hi colour, bottom half body, 1px shadow).
   // Punctuation is not stretched: '.' / ':' / ',' keep 2x2 dots (on the digit baseline / at 1/3 and 2/3) in the body colour,
@@ -537,43 +511,15 @@
     if (p) { const rows = new Map(p.map(([r, x0]) => [r, x0])); return (i, j) => rows.has(j) && i >= rows.get(j) && i < rows.get(j) + 2; }
     const bm = f8glyph(ch); return (i, j) => bm[j >> 1][i];
   }
-  GS.digits16 = function (c, str, x, y, set, opts) {
-    opts = opts || {};
-    const s = Array.from(String(str)), st = resolveSet(set);
-    const w = s.length * 8; let dx = R(textAlignX(x, w, opts.align)); y = R(y);
-    for (const ch of s) {
-      if (ch !== ' ') {
-        const key = 'd16|' + ch + '|' + st.key;
-        let g = glyphCache.get(key);
-        if (!g) { const punct = !!D16PUNCT[ch]; g = paintBitmap(8, 16, d16on(ch), (i, j) => (punct || j >= 7 ? st.band[1] : st.band[0]), st.edge, 'shadow', 1); glyphCache.set(key, g); }
-        c.drawImage(g, dx - 1, y - 1);
-      }
-      dx += 8;
-    }
-    return w;
-  };
+  const paintD16 = (ch, st) => { const punct = !!D16PUNCT[ch]; return paintBitmap(8, 16, d16on(ch), (i, j) => (punct || j >= 7 ? st.band[1] : st.band[0]), st.edge, 'shadow', 1); };
+  GS.digits16 = function (c, str, x, y, set, opts) { return glyphRun(c, str, x, y, 8, opts && opts.align, 'd16|', resolveSet(set), '', paintD16); };
   // B16 (size 16) / B32 (size 32) banner letters.
-  GS.banner = function (c, str, x, y, opts) {
-    opts = opts || {};
-    const size = opts.size === 32 ? 32 : 16, k = size / 8, st = resolveSet(opts.set);
-    const s = Array.from(String(str)); const w = s.length * size;
-    let dx = R(textAlignX(x, w, opts.align)); y = R(y);
-    for (const ch of s) {
-      if (ch !== ' ') {
-        const key = 'b' + size + '|' + ch + '|' + st.key;
-        let g = glyphCache.get(key);
-        if (!g) {
-          const bm = f8glyph(ch), band = j => { const r = F(j / k); return r <= 1 ? st.band[0] : r <= 4 ? st.band[1] : st.band[2]; };
-          if (size === 16) g = paintBitmap(16, 16, (i, j) => bm[F(j / 2)][F(i / 2)], (i, j) => band(j), st.edge, 'shadow', 1);
-          else g = paintBitmap(32, 32, (i, j) => { const a = i - 2, b = j - 2; return a >= 0 && b >= 0 && a < 28 && b < 28 && bm[F(b / 4)][F(a / 4)]; }, (i, j) => band(j - 2), st.edge, 'outline2', 1);
-          glyphCache.set(key, g);
-        }
-        c.drawImage(g, dx - 1, y - 1);
-      }
-      dx += size;
-    }
-    return w;
+  const paintBanner = (ch, st, size) => {
+    const k = size / 8, bm = f8glyph(ch), band = j => { const r = F(j / k); return r <= 1 ? st.band[0] : r <= 4 ? st.band[1] : st.band[2]; };
+    if (size === 16) return paintBitmap(16, 16, (i, j) => bm[F(j / 2)][F(i / 2)], (i, j) => band(j), st.edge, 'shadow', 1);
+    return paintBitmap(32, 32, (i, j) => { const a = i - 2, b = j - 2; return a >= 0 && b >= 0 && a < 28 && b < 28 && bm[F(b / 4)][F(a / 4)]; }, (i, j) => band(j - 2), st.edge, 'outline2', 1);
   };
+  GS.banner = function (c, str, x, y, opts) { opts = opts || {}; const size = opts.size === 32 ? 32 : 16; return glyphRun(c, str, x, y, size, opts.align, 'b|', resolveSet(opts.set), size, paintBanner); };
 
   // ---- J16: DotGothic16 as 1-bit glyphs (js/j16-atlas.js, else binarised from the font at run time) ----
   const J16 = { family: '"DotGothic16"', masks: new Map(), ready: false, dy: 0 };
@@ -737,9 +683,8 @@
     if (h > 1) c.fillRect(x + k, y + h - 1, w - 2 * k, 1);
     if (h > 2) { c.fillRect(x, y + 1, 1, h - 2); c.fillRect(x + w - 1, y + 1, 1, h - 2); }
   }
-  // Windows deliberately placed off the 8px grid (the stage description and the pause window).
-  // They are exempt from the DEBUG grid check.
-  const WIN_SPEC_OFFGRID = new Set(['8,116,240,60', '8,36,240,172']);
+  // The stage description window (title.js) is deliberately off the 8px grid: exempt from the DEBUG grid check.
+  const WIN_SPEC_OFFGRID = new Set(['8,116,240,60']);
   GS.win = function (c, x, y, w, h, opts) {
     opts = opts || {};
     const fill = opts.fill || 'solid', tone = opts.tone || 'std', open = opts.open == null ? 1 : opts.open;
@@ -761,6 +706,21 @@
       c.fillRect(x + 3, yy + 3, 2, 2); c.fillRect(x + w - 5, yy + 3, 2, 2);
       c.fillRect(x + 3, yy + hh - 5, 2, 2); c.fillRect(x + w - 5, yy + hh - 5, 2, 2);
     }
+  };
+  // The menus' ground (title: option and stage select; result: pages 2-3): band on bg1; a dotted frameLo grid (16px)
+  // and blueDk wave lines on bg2, flowing with fx.wave 1 line every 4f (動きをへらす: the wobble is off, they stand
+  // still). Low contrast, so the windows on top carry the page.
+  let groundCv = null;
+  GS.menuGround = function (L, f) {
+    if (!groundCv) {
+      groundCv = mk(256, 224); const c = groundCv.getContext('2d');
+      for (let x = 0; x < 256; x += 16) for (let y = 0; y < 224; y += 2) GS.px(c, x, y, 'frameLo');
+      for (let y = 0; y < 224; y += 16) for (let x = 0; x < 256; x += 2) GS.px(c, x, y, 'frameLo');
+      for (let y0 = 8; y0 < 224; y0 += 32) for (let x = 0; x < 256; x++) GS.px(c, x, y0 + R(2 * Math.sin((x / 32) * Math.PI * 2)), 'blueDk');
+    }
+    GS.rect(L.bg1, 0, 0, 256, 224, 'band');
+    L.bg2.drawImage(groundCv, 0, 0);
+    GS.fx.wave = GS.state.reduced ? null : { y0: 0, y1: 223, amp: 1, period: 32, phase: F(f / 4) };
   };
   function cursor(c, x, y, t) {
     const dx = GS.state.reduced ? 0 : (F((t || 0) / 8) & 1);
@@ -933,18 +893,13 @@
   }
   function drawRecoil(c, cx, cy, amount) {
     const Lo = GS.ACTOR_LAYOUT.recoil, rx = Lo.rx, ry = Lo.ry, lit = Math.ceil(GS.clamp(amount, 0, 5));
-    const s = spans(rx, ry);
     c.fillStyle = PAL.orange;
-    for (let j = 0; j < s.length; j++) {
-      const dy = j - ry, hw = s[j], prev = j ? s[j - 1] : -1, next = j < s.length - 1 ? s[j + 1] : -1;
-      for (let x = Math.max(0, Math.min(hw, Math.min(prev, next) + 1)); x <= hw; x++) for (const sg of x ? [1, -1] : [1]) {
-        let a = Math.atan2(dy, sg * x) + Math.PI / 2; if (a < 0) a += Math.PI * 2; // sector 0 starts at top
-        const sec = F(a / (Math.PI * 2) * 5) % 5;
-        if (sec >= lit) continue;
-        const jag = ((x + j) & 1) ? 0 : (dy <= 0 ? -1 : 1);  // jagged edge
-        c.fillRect(cx + sg * x, cy + dy + jag, 1, 1);
-      }
-    }
+    rim(rx, ry, (x, dy) => {
+      let a = Math.atan2(dy, x) + Math.PI / 2; if (a < 0) a += Math.PI * 2; // sector 0 starts at top
+      if (F(a / (Math.PI * 2) * 5) % 5 >= lit) return;
+      const jag = ((x + dy + ry) & 1) ? 0 : (dy <= 0 ? -1 : 1);  // jagged edge
+      c.fillRect(cx + x, cy + dy + jag, 1, 1);
+    });
   }
   GS.actor = function (c, sx, sy, a) {
     a = a || {};
@@ -1098,19 +1053,8 @@
     }
   };
 
-  // puddle outline: same formula as game.mjs (64 points, rotated by angle)
-  function poolPoints(p) {
-    if (p._pts) return p._pts;
-    const cos = Math.cos(p.angle), sin = Math.sin(p.angle);
-    p._pts = Array.from({ length: 64 }, (_, i) => {
-      const a = (i / 64) * Math.PI * 2;
-      const e = 1 + 0.17 * Math.sin(a * 3 + p.phase) + 0.12 * Math.cos(a * 5 - p.phase) + 0.065 * Math.sin(a * 8 + p.phase);
-      const x = Math.cos(a) * p.rx * e, y = Math.sin(a) * p.ry * e;
-      return [x * cos - y * sin, x * sin + y * cos];
-    });
-    return p._pts;
-  }
-  function poolOutline(p, f, scale) { return poolPoints(p).map(v => [(p.x + v[0] * f) * scale, (p.y + v[1] * f) * scale]); }
+  // puddle outline: game.mjs puddleShape (64 points about the centre and the farthest one's distance, cached per pool)
+  function poolOutline(p, f, scale) { return GS.RULES.puddleShape(p).points.map(v => [(p.x + v.x * f) * scale, (p.y + v.y * f) * scale]); }
   // Rasterise polygon (map-pixel coords) onto a grid of cell size g aligned to the map origin.
   function rasterPoly(poly, x0, y0, w, h, g) {
     const M = new Uint8Array(w * h);
@@ -1138,17 +1082,12 @@
     return O;
   }
   const puddleCache = new Map();
-  // farthest outline point from the centre at full size (game.mjs puddleShape().radius), cached like p._pts
-  function poolRadius(p) {
-    if (p._rmax == null) p._rmax = poolPoints(p).reduce((m, v) => Math.max(m, Math.hypot(v[0], v[1])), 0);
-    return p._rmax;
-  }
   // px > 0: a live shore drawn at that ROM-pixel radius instead of the step size sqrt(level / 5) (see drawPuddles)
   function puddleImage(st, i, level, scale, px) {
     const key = st.id + '|' + i + '|' + level + '|' + scale + (px ? '|r' + px : '');
     let im = puddleCache.get(key); if (im) return im;
     const p = st.pools[i], big = scale >= 1 / 4, g = big ? 2 : 1;
-    const f = px ? px / (poolRadius(p) * scale) : level <= 0 ? 0.6 : Math.sqrt(level / 5);
+    const f = px ? px / (GS.RULES.puddleShape(p).radius * scale) : level <= 0 ? 0.6 : Math.sqrt(level / 5);
     const poly = poolOutline(p, f, scale);
     let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
     poly.forEach(([x, y]) => { mnx = Math.min(mnx, x); mny = Math.min(mny, y); mxx = Math.max(mxx, x); mxy = Math.max(mxy, y); });
@@ -1196,7 +1135,7 @@
   }
   const fineKeys = [], FINE_MAX = 96;
   // New stage data (data.js GS.setGameData called again): drop the map and puddle images built from the old data.
-  // (The puddle outline cache p._pts lives on the pool objects, which setGameData creates afresh.)
+  // (The puddle outlines are cached by game.mjs per pool object, and setGameData creates those afresh.)
   GS.clearMapCaches = function () { mapCache.clear(); puddleCache.clear(); fineKeys.length = 0; GS.dirty = true; };
   const CYCLE = ['waterShallow', 'water', 'waterDk', 'waterHi'];
   // Live match (the play screen entered with params.live, on the stage GS.app.game is playing): game.mjs refills and
@@ -1212,7 +1151,7 @@
   }
   function shorePx(p, q, level, scale) {
     const reach = GS.RULES && Number.isFinite(GS.RULES.radius) ? GS.RULES.radius : 0;
-    const rmax = poolRadius(p);
+    const rmax = GS.RULES.puddleShape(p).radius;
     const cap = (Math.sqrt(Math.max(0, q.water / q.capacity)) * rmax + reach) * scale; // ROM px
     return Math.sqrt(level / 5) * rmax * scale <= cap ? 0 : Math.max(1, F(cap));
   }
@@ -1277,7 +1216,7 @@
     if (r >= 12) { GS.circle(c, cx, cy, r, cl, { dash: [4, 4] }); GS.circle(c, cx, cy, r - 1, cl, { dash: [4, 4] }); }
     else GS.circle(c, cx, cy, r, cl);
   };
-  // 40x24 radar. snap = {stage, pools:[{ratio|water+capacity|level, dryBlink}], pumps:[{level, operating}],
+  // 40x24 radar. snap = {stage, blocks, pools:[{ratio, dryBlink}], pumps:[{level, operating}],
   //   zone, actors:[{x,y,team,self,alive,charging}], cam:{x,y} (1/3-scale camera)}
   GS.radar = function (c, x, y, snap, frame) {
     snap = snap || {}; frame = frame || 0; x = R(x); y = R(y);
@@ -1286,10 +1225,7 @@
     c.drawImage(GS.mapCanvas(st.id, 1 / 30), x, y);
     GS.drawBlocks(c, snap.blocks || st.blocks, x, y, 1 / 30, frame);   // sand: as it stands now (live) or at the start
     st.pools.forEach((p, i) => {
-      const s = snap.pools ? snap.pools[i] : null;
-      let ratio = 1;
-      if (typeof s === 'number') ratio = s;
-      else if (s) ratio = s.ratio != null ? s.ratio : s.water != null ? s.water / (s.capacity || p.capacity) : s.level != null ? s.level / 5 : 1;
+      const s = snap.pools ? snap.pools[i] : null, ratio = s && s.ratio != null ? s.ratio : 1;
       const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
       const ex = Math.sqrt((p.rx * ca) ** 2 + (p.ry * sa) ** 2) / 30, ey = Math.sqrt((p.rx * sa) ** 2 + (p.ry * ca) ** 2) / 30;
       const px = x + R(p.x / 30), py = y + R(p.y / 30);
@@ -1569,11 +1505,16 @@
   GS.listStates = function () {
     return Object.keys(screens).map(id => ({ id, states: screens[id].states.slice(), labels: Object.assign({}, screens[id].labels) }));
   };
-  const errSeen = new Set();
+  // A screen's step that throws is logged once and skipped, so one bad frame does not stop the loop. When the same
+  // step has thrown for a second on end (60 calls), the screen is stuck: the player is told once what to try.
+  const errSeen = new Set(), errRun = Object.create(null);
   function safe(fn, label) {
-    try { return fn(); } catch (e) {
+    try { const r = fn(); errRun[label] = 0; return r; } catch (e) {
       const k = label + ':' + e.message;
       if (!errSeen.has(k)) { errSeen.add(k); console.error('[GS] ' + label, e); }
+      if ((errRun[label] = (errRun[label] || 0) + 1) === 60) {
+        GS.shell.toast('エラーが おきました。設定の「タイトルにもどる」か、ページの再読みこみを ためしてください', { ms: 15000 });
+      }
       return undefined;
     }
   }
@@ -1696,34 +1637,24 @@
   }
   GS.render = render;
   GS.dirty = true;
-  // Draw any function into a canvas through the normal compositor (default fx unless fxPatch).
-  GS.renderTo = function (canvas, drawFn, fxPatch) {
-    const save = GS.fx; GS.fx = Object.assign(defaultFx(), fxPatch || {});
-    clearLayers(); safe(() => drawFn(L), 'renderTo');
-    const out = mk(W, H), ox = ctx2d(out); composite(ox, GS.fx);
-    GS.fx = save; GS.dirty = true;
-    if (canvas) {
-      if (!canvas.width || !canvas.height) { canvas.width = W; canvas.height = H; }
-      const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = false; cx.clearRect(0, 0, canvas.width, canvas.height);
-      cx.drawImage(out, 0, 0, canvas.width, canvas.height);
-    }
-    return canvas || out;
-  };
+  // Draw through the normal compositor with a default fx of its own (the live GS.fx is put back): a new W x H canvas.
+  function shot(draw) {
+    const save = GS.fx; GS.fx = defaultFx();
+    draw();
+    const fx = GS.fx; GS.fx = save; GS.dirty = true;
+    const out = mk(W, H); composite(ctx2d(out), fx);
+    return out;
+  }
+  GS.renderTo = drawFn => shot(() => { clearLayers(); safe(() => drawFn(L), 'renderTo'); });
   GS.still = function (id, stateId, canvas) {
     const def = screens[id]; if (!def) { warnOnce('still:' + id, 'GS.still: screen not registered', id); return null; }
-    const st = stateId || def.states[0];
     drawingStill = true;
-    const save = GS.fx; GS.fx = defaultFx();
-    drawScreen(def, st, 0, true);
-    const fxUsed = GS.fx; GS.fx = save;
-    const out = mk(W, H); composite(ctx2d(out), fxUsed);
-    drawingStill = false; GS.dirty = true;
-    if (canvas) {
-      if (!canvas.width || !canvas.height) { canvas.width = W; canvas.height = H; }
-      const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = false; cx.drawImage(out, 0, 0, canvas.width, canvas.height);
-      return canvas;
-    }
-    return out;
+    const out = shot(() => drawScreen(def, stateId || def.states[0], 0, true));
+    drawingStill = false;
+    if (!canvas) return out;
+    if (!canvas.width || !canvas.height) { canvas.width = W; canvas.height = H; }
+    const cx = canvas.getContext('2d'); cx.imageSmoothingEnabled = false; cx.drawImage(out, 0, 0, canvas.width, canvas.height);
+    return canvas;
   };
   // Test hook: run n fixed steps (update + draw) synchronously, even while rAF is paused or frozen.
   GS.tick = function (n) { n = n == null ? 1 : n; for (let i = 0; i < n; i++) { step(); render(); } return GS.current; };

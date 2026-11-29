@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, distance, clearPath, ZONE } from '../src/game.mjs';
+import { soloBot } from './helpers.mjs';
 
 const dt = 1 / 60;
 // Only three actors stay alive: bot a with a full tank in the north-west, its ally in the zone and a far enemy.
@@ -47,12 +48,7 @@ test('long requires sustained aim and reachable cover, then retreats toward that
   assert.ok(clearPath(a, cover, 14 - .25));
   assert.equal(clearPath(enemy, cover), false);
   // Only a acts: it holds its position until the long shot fires, then follows its own controller.
-  const original = g.botControl.bind(g);
-  g.botControl = (b, d) => {
-    if (b !== a) return { x: 0, y: 0, shoot: false, aim: 0 };
-    const c = original(b, d);
-    return a.recoil > 0 ? c : { ...c, x: 0, y: 0 };
-  };
+  soloBot(g, a, c => a.recoil > 0 ? c : { ...c, x: 0, y: 0 });
   for (let i = 0; i < 48; i++) g.update(dt);
   assert.ok(a.recoil > 0);
   const before = distance(a, cover);

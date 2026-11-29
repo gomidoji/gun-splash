@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, CONFIG, insidePuddle, segmentRect, OBSTACLES } from '../src/game.mjs';
-import { near, quietGame, advance } from './helpers.mjs';
+import { near, quietGame, soloBot, advance } from './helpers.mjs';
 
 function place(a, t) {
   a.x = t.x;
@@ -113,8 +113,8 @@ test('faucet reserves postpone the finale even when all other water is gone', ()
   near(g.remainingTime(), 15);
 });
 test('a bot travels to a faucet, pours water and then refills its own tank', () => {
-  const g = new Game(7), bot = g.actors[1], original = g.botControl.bind(g);
-  g.botControl = (a, dt) => a.id === bot.id ? original(a, dt) : { x: 0, y: 0, aim: 0, shoot: false };
+  const g = new Game(7), bot = g.actors[1];
+  soloBot(g, bot);
   for (const p of g.puddles) p.water = 0;
   for (const t of g.taps) t.water = 0;
   const t = g.taps[0];

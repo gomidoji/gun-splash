@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, STAGES, CONFIG, ZONE, SAND, ITEMS, ITEM_RULES, CELL, WEAPONS, distance, longRayEnd } from '../src/game.mjs';
-import { advance, accountedWater, fire, floodFill, quietGame } from './helpers.mjs';
+import { advance, conserved, fire, floodFill, near, quietGame } from './helpers.mjs';
 
 // The special stage, started, with every bot standing still, keeping its aim and never firing.
 const quietSpecial = (seed = 7) => quietGame(seed, 'special');
@@ -136,7 +136,7 @@ test('item effects: dash, nozzle, coat, endless, bucket and heal', () => {
     give(g, a, 'dash');
     const x1 = a.x;
     g.update(1 / 60, { x: 1 });
-    assert.ok(Math.abs((a.x - x1) - CONFIG.speed * ITEM_RULES.dashSpeed / 60) < 1e-6);
+    near(a.x - x1, CONFIG.speed * ITEM_RULES.dashSpeed / 60);
     assert.ok(a.x - x1 > slow * 1.5);
     advance(g, ITEMS.find(i => i.id === 'dash').time);
     assert.equal(a.buffs.dash, 0, 'it wears off');
@@ -179,7 +179,7 @@ test('item effects: dash, nozzle, coat, endless, bucket and heal', () => {
     give(g, a, 'bucket');
     assert.equal(a.water, CONFIG.capacity);
     assert.equal(g.initialTotalWater, 1200 + CONFIG.capacity - CONFIG.initialWater);
-    assert.ok(Math.abs(accountedWater(g) - g.initialTotalWater) < 1e-6);
+    conserved(g);
   }
   // heal: +50, at most full
   {
@@ -224,6 +224,6 @@ test('bots dig the fort open and take the zone, with the matches still conservin
     }
     assert.ok(zoneAt !== null && zoneAt < 15, `zone taken at ${zoneAt}`);
     assert.ok(g.blocks.filter(b => b.hp <= 0).length >= 8, 'sand was dug');
-    assert.ok(Math.abs(accountedWater(g) - g.initialTotalWater) < .001);
+    conserved(g);
   }
 });

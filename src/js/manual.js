@@ -1,7 +1,7 @@
 /* ガン・スプラッシュ 取扱説明書 — viewer + page art.
  * - 総ルビ: text nodes of .page are converted to <ruby> from RUBY (longest match) and explicit ｜漢字《よみ》 marks.
  * - Screen photos: GS.boot({headless:true}) then GS.still(screen, state). 2-colour pages get duo5().
- *   manual.html is <html data-live>: GS.boot waits until its module installs the game.mjs rules (GS.installApp),
+ *   GS.boot waits until manual.html's module installs the game.mjs rules (GS.installApp),
  *   so the stills and maps use the real stage data. Before that, and for good if game.mjs cannot be loaded, the
  *   photos show placeholders and the maps stay blank; the other pictures need no stage data.
  * - Viewer: spread / single page, scan-like / crisp, ruby on/off, text mode, zoom (double tap/click, pinch on the page),
@@ -17,7 +17,6 @@
   const body = document.body;
   // embedded in the game's iframe: ?embed=1, or <html data-embed> (play.html's blob: manual, see shell.js)
   const EMBED = (/[?&]embed=1/.test(location.search) || document.documentElement.hasAttribute('data-embed')) && window.parent && window.parent !== window;
-  const DEBUG = /[?&]debug=1/.test(location.search);
   const QS = new URLSearchParams(location.search);
   const R = Math.round;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -29,11 +28,12 @@
   // page geometry in page px (manual.css: one page is 340x496, 85x124 mm at 4 px per mm)
   const PAGE_W = 340, PAGE_H = 496, SPREAD_W = 2 * PAGE_W;
   const pageEl = id => document.getElementById(id);
-  // the pages in book order; a spread is a left page with the right page after it, any other page stands alone
-  const PAGES = $$('#book > .page').map(p => p.id);
+  // the pages in book order (none is added or removed after load, so the list is read once); a spread is a left page
+  // with the right page after it, any other page stands alone
+  const PAGE_ELS = $$('#book > .page'), PAGES = PAGE_ELS.map(p => p.id);
   const SPREADS = [];
   for (let i = 0; i < PAGES.length; i++) {
-    const a = pageEl(PAGES[i]), b = pageEl(PAGES[i + 1]);
+    const a = PAGE_ELS[i], b = PAGE_ELS[i + 1];
     if (a.classList.contains('L') && b && b.classList.contains('R')) SPREADS.push([PAGES[i], PAGES[++i]]);
     else SPREADS.push([PAGES[i]]);
   }
@@ -47,7 +47,7 @@
   // when the stage is closed again (the progress was reset) the spread is sealed again. The state is classes on
   // <body>, as the viewer's other modes: sealed, tearable (the pull tab), tearing, nudge; the もくじ line and the
   // thumbnails follow from them.
-  const SECRET_PAGES = $$('#book > .page.secret'), SECRET = SECRET_PAGES.map(p => p.id), SEAL_KEY = 'gs-manual-seal-v1';
+  const SECRET_PAGES = PAGE_ELS.filter(p => p.classList.contains('secret')), SECRET = SECRET_PAGES.map(p => p.id), SEAL_KEY = 'gs-manual-seal-v1';
   // the game's own word when the manual sits in its iframe (GS.app.stageOpen, ?unlock=1 included), else the progress
   // the game saved (5: the special stage's number)
   function specialOpen() {
@@ -55,7 +55,7 @@
       const app = window.parent !== window && window.parent.GS && window.parent.GS.app;
       if (app && typeof app.stageOpen === 'function') return !!app.stageOpen('special');
     } catch (e) { /* a parent of another origin */ }
-    return (GS.loadPrefs('gs-progress-v1', { opened: 1 }).opened | 0) >= 5;
+    return GS.loadProgress(5) >= 5;
   }
   let secretOpen = specialOpen();
   const seal = GS.loadPrefs(SEAL_KEY, { torn: false });
@@ -220,23 +220,20 @@
   const MEMO_COLS = ['日付', 'ステージ', '勝ち負け', '確保タイム', 'ひとこと'];
   function buildMemo() {
     const tb = $('#memo-body'); if (!tb) return;
-    let data = [];
-    try { data = JSON.parse(localStorage.getItem(MEMO_KEY) || '[]') || []; } catch (e) { data = []; }
+    const lengths = MEMO_COLS.map((c, k) => (k === 4 ? 40 : 12));   // ひとこと is the long one
+    const data = GS.loadMemo(MEMO_KEY, 8, lengths);
     let timer = 0;
     const save = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const rows = $$('tr', tb).map(tr => $$('input', tr).map(i => i.value));
-        try { localStorage.setItem(MEMO_KEY, JSON.stringify(rows)); } catch (e) { /* storage unavailable: keep showing */ }
-      }, 250);
+      timer = setTimeout(() => GS.savePrefs(MEMO_KEY, $$('tr', tb).map(tr => $$('input', tr).map(i => i.value))), 250);
     };
     for (let r = 0; r < 8; r++) {
       const tr = document.createElement('tr');
       MEMO_COLS.forEach((c, k) => {
         const td = document.createElement('td'), inp = document.createElement('input');
-        inp.type = 'text'; inp.maxLength = k === 4 ? 40 : 12; inp.autocomplete = 'off';
+        inp.type = 'text'; inp.maxLength = lengths[k]; inp.autocomplete = 'off';
         inp.setAttribute('aria-label', (r + 1) + '行目の' + c);
-        inp.value = (data[r] && typeof data[r][k] === 'string') ? data[r][k] : '';
+        inp.value = data[r][k];
         inp.addEventListener('input', save);
         td.append(inp); tr.append(td);
       });
@@ -359,9 +356,8 @@
     cv.classList.add('hi');
     if (cv._key === 'L' + S) return true;
     cv._key = 'L' + S; cv._r = S / shown;
-    cv.width = L.w * S; cv.height = L.h * S;
+    cv.width = L.w * S; cv.height = L.h * S;   // (sizing a canvas also clears it)
     const c = cv.getContext('2d'), P = GS.PAL, C = 4 * S, e = Math.max(1, R(S * 1.3));
-    c.clearRect(0, 0, cv.width, cv.height);
     const cellsOf = set => Array.from(set, k => { const [cx, cy] = k.split(',').map(Number); return { cx, cy, x: (L.ox + cx * 4) * S, y: (L.oy + cy * 4) * S }; });
     // same layering as title.js: ink edge around the extruded shape, the extrusion, the face (+ inner bands)
     function layer(set, depth, side, face, bands) {
@@ -389,8 +385,8 @@
   let hiTimer = 0;
   function scheduleHiRes() { clearTimeout(hiTimer); hiTimer = setTimeout(refreshHiRes, 120); }
   function refreshHiRes() {
-    (prefs.text ? $$('#book .page') : $$('#book .page.on')).forEach(p => {
-      $$('canvas[data-still]', p).forEach(cv => { if (cv._src) renderShot(cv); });
+    (prefs.text ? PAGE_ELS : $$('#book .page.on')).forEach(p => {
+      $$('canvas[data-still]', p).forEach(renderShot);   // (renderShot leaves a placeholder, which has no still, alone)
       $$('canvas[data-art="logo"]', p).forEach(cv => { if (cv.classList.contains('hi')) renderLogo(cv); });
     });
   }
@@ -549,8 +545,8 @@
     const name = cv.dataset.spr;
     if (!GS.hasSprite(name)) return false;
     const sz = GS.sprSize(name);
-    cv.width = sz.w; cv.height = sz.h;
-    const c = ctxOf(cv); c.clearRect(0, 0, cv.width, cv.height);
+    cv.width = sz.w; cv.height = sz.h;   // (this also clears it for a redraw)
+    const c = ctxOf(cv);
     GS.spr(c, name, 0, 0, { pal: cv.dataset.pal || 'blue', flipX: cv.dataset.flip === 'x' });
     if (cv.dataset.self) GS.spr(c, 'marker_self', cv.width - 8, 0, { pal: 'self' });
     return true;
@@ -630,8 +626,7 @@
     const d = document.createElementNS(SVGNS, 'circle'); d.setAttribute('cx', x1); d.setAttribute('cy', y1); d.setAttribute('r', 1.5); svg.append(d);
   }
   function edgePoint(b, tx, ty) {
-    const cx = Math.max(b.x, Math.min(tx, b.x + b.w)), cy = Math.max(b.y, Math.min(ty, b.y + b.h));
-    return [cx, cy];
+    return [clamp(tx, b.x, b.x + b.w), clamp(ty, b.y, b.y + b.h)];
   }
   // the numbered pins ①..⑫ of p8, in the order of GS.screens.play.anchors.normal. key: the anchor the leader points
   // to (ROM px; at: a point given here instead). side: where the pin sits: 'top' 8 px above the photo, 'bottom' 9 px
@@ -648,14 +643,14 @@
     // measure with every page laid out (offsets are in unscaled page px, so the zoom does not matter)
     const was = $$('#book .page.on'), bookHidden = book.hidden;
     book.hidden = false;
-    $$('#book .page').forEach(p => p.classList.add('on'));
+    PAGE_ELS.forEach(p => p.classList.add('on'));
     try { drawLeadersNow(); } finally {
-      $$('#book .page').forEach(p => p.classList.toggle('on', was.indexOf(p) >= 0));
+      PAGE_ELS.forEach(p => p.classList.toggle('on', was.indexOf(p) >= 0));
       book.hidden = bookHidden;
     }
   }
   function drawLeadersNow() {
-    $$('#book .page').forEach(page => {
+    PAGE_ELS.forEach(page => {
       const tags = $$('.tag[data-to]', page), fig = $('.callout-fig', page);
       if (!tags.length && !fig) return;
       const svg = svgFor(page);
@@ -702,7 +697,7 @@
   let parentReduced = QS.has('reduced') ? QS.get('reduced') === '1' : null;
   window.addEventListener('message', e => {
     const d = e.data;
-    if (!EMBED || e.source !== window.parent || !d || typeof d !== 'object' || d.gs !== 'manual-prefs') return;
+    if (!EMBED || !GS.isOwnMessage(e, window.parent) || !d || typeof d !== 'object' || d.gs !== 'manual-prefs') return;
     if ('reduced' in d) parentReduced = !!d.reduced;
   });
   function reduced() {
@@ -749,7 +744,7 @@
     scheduleHiRes();
   }
   function setZoom(z, cx, cy) {
-    z = Math.max(1, Math.min(4, z));
+    z = clamp(z, 1, 4);
     if (prefs.text || z === zoom) return;
     const fr = fit.getBoundingClientRect();
     const px = (cx - fr.left) / (scale * zoom), py = (cy - fr.top) / (scale * zoom);
@@ -765,7 +760,7 @@
   function notifyPage() {
     const hash = '#' + cur;
     if (location.hash !== hash) { try { history.replaceState(null, '', hash); } catch (e) { /* file:// sandbox */ } }
-    if (EMBED && lastPosted !== cur) { lastPosted = cur; try { window.parent.postMessage({ gs: 'manual-page', page: cur }, '*'); } catch (e) { /* ignore */ } }
+    if (EMBED && lastPosted !== cur) { lastPosted = cur; GS.postOwn(window.parent, { gs: 'manual-page', page: cur }); }
   }
   function show(id, opts) {
     opts = opts || {};
@@ -775,12 +770,12 @@
     const v = viewOf(cur);
     const changed = prevView !== v;
     if (prefs.text) {
-      $$('#book .page').forEach(p => p.classList.add('on')); extra.hidden = false; extra.classList.add('on');
-      const el = id === 'extra' ? extra : pageEl(id);
+      PAGE_ELS.forEach(p => p.classList.add('on')); extra.hidden = false; extra.classList.add('on');
+      const el = pageEl(id);
       applyFit();   // drops the page mode's scale / zoom classes; photos are re-rendered at the text column width
       if (el && !opts.noScroll) stage.scrollTop = el.offsetTop - 8;
     } else {
-      $$('#book .page').forEach(p => p.classList.toggle('on', v.indexOf(p.id) >= 0));
+      PAGE_ELS.forEach(p => p.classList.toggle('on', v.indexOf(p.id) >= 0));
       const ex = v[0] === 'extra'; extra.hidden = !ex; extra.classList.toggle('on', ex); book.hidden = ex;
       if (changed || opts.force) { zoom = 1; }
       applyFit();
@@ -790,7 +785,7 @@
       }
     }
     syncUi();
-    if (changed && !opts.silent) live.textContent = viewLabel(v) + ' ' + viewTitle(v);
+    if (changed) live.textContent = viewLabel(v) + ' ' + viewTitle(v);
     if (changed || opts.force) nudgeLater();
     notifyPage();
   }
@@ -808,6 +803,17 @@
   }
   window.addEventListener('focus', nudgeLater);
   window.addEventListener('blur', () => { clearTimeout(nudgeTimer); body.classList.remove('nudge'); });
+  // The pull tab: a rip runs down the perforation, then the seal falls away from both pages (manual.css .tearing;
+  // reduced motion: it is gone at once). The pages are readable from then on, here and in the thumbnails.
+  function tearSeal() {
+    if (!secretOpen || seal.torn) return;
+    seal.torn = true; GS.savePrefs(SEAL_KEY, seal);
+    nudgeLater();
+    const done = () => { body.classList.remove('tearing'); applySeal(); thumbsDirty = true; };
+    if (reduced()) { done(); return; }
+    body.classList.add('tearing');
+    setTimeout(done, 1200);
+  }
   function syncUi() {
     const v = viewOf(cur);
     posEl.textContent = (v[0] === 'extra' ? '付録' : viewLabel(v) + ' / ' + PAGES.length);
@@ -822,7 +828,7 @@
     $$('.th-item').forEach(b => b.classList.toggle('cur', b.dataset.page === v[0]));
   }
   function step(d) {
-    const vs = views(), i = vs.indexOf(viewOf(cur)), j = Math.max(0, Math.min(vs.length - 1, i + d));
+    const vs = views(), i = vs.indexOf(viewOf(cur)), j = clamp(i + d, 0, vs.length - 1);
     if (j !== i) show(vs[j][0], { dir: d });
   }
   function applyPrefs() {
@@ -833,7 +839,7 @@
   }
   function relayout(force) {
     const was = spread; applyPrefs();
-    if (force || was !== spread) show(cur, { silent: true, force: true, noScroll: !force }); else applyFit();
+    if (force || was !== spread) show(cur, { force: true, noScroll: !force }); else applyFit();
   }
 
   // text mode: keep the position readout in step with scrolling
@@ -843,7 +849,7 @@
     cancelAnimationFrame(scrollRaf);
     scrollRaf = requestAnimationFrame(() => {
       const top = stage.scrollTop + 40; let best = 'cover1';
-      ALL.forEach(id => { const e = id === 'extra' ? extra : pageEl(id); if (e && e.offsetTop <= top) best = id; });
+      ALL.forEach(id => { const e = pageEl(id); if (e && e.offsetTop <= top) best = id; });
       if (best !== cur) { cur = best; syncUi(); notifyPage(); }
     });
   }, { passive: true });
@@ -852,17 +858,6 @@
   // thumbnails (the two-page spreads + the single covers + the appendix)
   // =====================================================================
   let thumbsDirty = true;
-  // The pull tab: a rip runs down the perforation, then the seal falls away from both pages (manual.css .tearing;
-  // reduced motion: it is gone at once). The pages are readable from then on, here and in the thumbnails.
-  function tearSeal() {
-    if (!secretOpen || seal.torn) return;
-    seal.torn = true; GS.savePrefs(SEAL_KEY, seal);
-    nudgeLater();
-    const done = () => { body.classList.remove('tearing'); applySeal(); thumbsDirty = true; };
-    if (reduced()) { done(); return; }
-    body.classList.add('tearing');
-    setTimeout(done, 1200);
-  }
   function buildThumbs() {
     const grid = $('#mv-thumb-grid'); grid.textContent = '';
     SPREADS.forEach(v => {
@@ -887,7 +882,7 @@
       lb.style.whiteSpace = 'pre-line';
       b.setAttribute('aria-label', viewLabel(v) + ' ' + viewTitle(v));
       b.append(pic, lb);
-      b.addEventListener('click', () => { closeThumbs(); show(v[0], { dir: 0 }); });
+      b.addEventListener('click', () => { closeThumbs(); show(v[0]); });
       grid.append(b);
     });
     thumbsDirty = false; syncUi();
@@ -901,7 +896,7 @@
   // =====================================================================
   // embedded (the game's iframe): ask the shell to close it. Standalone: 「← ゲームへ」 goes to ./index.html in this tab.
   function closeManual() {
-    if (EMBED) { try { window.parent.postMessage({ gs: 'manual-close' }, '*'); } catch (e) { /* ignore */ } return; }
+    if (EMBED) { GS.postOwn(window.parent, { gs: 'manual-close' }); return; }
     location.href = './index.html';
   }
 
@@ -912,7 +907,7 @@
   function closeTools() { toolsEl.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); }
   document.addEventListener('click', e => {
     const a = e.target.closest('a[href^="#"]');
-    if (a && a.closest('.page')) { e.preventDefault(); const id = a.getAttribute('href').slice(1); if (ALL.indexOf(id) >= 0) { if (prefs.text) show(id); else show(id, { dir: 1 }); } return; }
+    if (a && a.closest('.page')) { e.preventDefault(); const id = a.getAttribute('href').slice(1); if (ALL.indexOf(id) >= 0) show(id, { dir: 1 }); return; }
     const b = e.target.closest('[data-act], [data-view], [data-look]'); if (!b) return;
     if (b.dataset.view) { prefs.view = b.dataset.view; if (prefs.text) prefs.text = false; savePrefs(); relayout(true); closeTools(); return; }
     if (b.dataset.look) { prefs.look = b.dataset.look; savePrefs(); applyPrefs(); syncUi(); return; }
@@ -941,7 +936,7 @@
       if (!thumbsEl.hidden) closeThumbs();
       else if (toolsEl.classList.contains('open')) closeTools();
       else if (zoom > 1) { zoom = 1; applyFit(); }
-      else if (EMBED) closeManual();   // standalone: Esc never leaves the page (use もどる)
+      else if (EMBED) closeManual();   // standalone: Esc never leaves the page (use ゲームへ)
       return;
     }
     if (e.target === range && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
@@ -953,7 +948,7 @@
   window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (ALL.indexOf(id) >= 0 && id !== cur) show(id, { dir: ALL.indexOf(id) > ALL.indexOf(cur) ? 1 : -1 }); });
 
   const ptrs = new Map(); let gest = null, pinch = null, lastTap = { t: 0, x: 0, y: 0 };
-  const interactive = t => t.closest && t.closest('a, input, button, textarea, select, label, .th-item');
+  const interactive = t => t.closest && t.closest('a, input, button, textarea, select, label');
   stage.addEventListener('pointerdown', e => {
     if (prefs.text || interactive(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1016,8 +1011,8 @@
   function init() {
     // flex/grid boxes whose text must flow as one inline run (ruby would otherwise become separate items)
     $$('.catch, .cv-label').forEach(el => { const s = document.createElement('span'); s.append(...Array.from(el.childNodes)); el.append(s); });
-    $$('#book .page').forEach(p => applyRuby(p));
-    if (DEBUG) {
+    PAGE_ELS.forEach(p => applyRuby(p));
+    if (GS.DEBUG) {
       if (missingRuby.size) console.warn('[manual] kanji without ruby:', Array.from(missingRuby.keys()).join(''));
       // keys no text uses, or that a longer key always wins over
       const unused = Object.keys(RUBY).filter(k => !usedRuby.has(k));
@@ -1026,7 +1021,7 @@
     buildMemo();
     applyPrefs();
     cur = startPage();
-    show(cur, { silent: true, force: true });
+    show(cur, { force: true });
     if (!EMBED) { $('.mv-back .lbl').textContent = ' ゲームへ'; $('.mv-back').setAttribute('aria-label', 'ゲームへ'); }
     drawAll(false);
     const fontsP = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
@@ -1040,8 +1035,8 @@
   // { pageId: [issues] }: content boxes (page px) that run past the body area, or overlap one another.
   function audit() {
     const res = {}, k = scale * zoom, was = $$('#book .page.on');
-    $$('#book .page').forEach(p => p.classList.add('on'));
-    $$('#book .page').forEach(p => {
+    PAGE_ELS.forEach(p => p.classList.add('on'));
+    PAGE_ELS.forEach(p => {
       const pr = p.getBoundingClientRect(), items = [];
       Array.from(p.children).filter(e => e.matches('.a, .band, .nombre') && !e.matches('.sr, svg, .staple, .deco, .num.pin') && e.offsetParent).forEach(e => {
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1075,7 +1070,7 @@
       }
       if (issues.length) res[p.id] = issues;
     });
-    $$('#book .page').forEach(p => p.classList.toggle('on', was.indexOf(p) >= 0));
+    PAGE_ELS.forEach(p => p.classList.toggle('on', was.indexOf(p) >= 0));
     return res;
   }
   // Console tools for development (nothing in the game or the manual uses them): page navigation, the view state,

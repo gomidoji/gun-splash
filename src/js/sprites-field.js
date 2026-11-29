@@ -1,11 +1,12 @@
 /* ガン・スプラッシュ 復刻版 — field sprites
- * Pixel art for the play field (characters, guns, shots, effects, pumps, markers, HUD icons).
+ * Pixel art for the play field (characters, guns, shots, effects, pumps, markers, HUD icons, items).
  *
  * OBJ palette slots:
  *   1 outline  2 shell  3 shell hi  4 shell dark  5 visor  6 eye  7 gold line  8 collar
  *   9 tank glass  a tank frame  b tank water  c water surface  d gun  e gun shadow  f ink
  * UI tint palettes (gold / white / water / danger / neutral / self / blueUI / orangeUI / pump /
- * footOn / footOff ...) recolour slots 1-4 only, so UI sprites below use 1-4 (+ b/c for water).
+ * footOn / footOff ...) recolour slots 1-4 only (pump: 7 too, the lever's grip), so UI sprites below
+ * use 1-4 (+ b/c for water).
  *
  * Character: rounded helmet with a crest swept back, dark visor with two glowing eyes,
  * a gold line, a float-ring collar, a tank on the back (drawn by GS.actor in core.js). Teams differ by palette only.
@@ -22,7 +23,6 @@
     for (let i = 0; i < str.length; i++) if (str[i] !== ' ') r[x + i] = str[i];
     rows[y] = r.join('');
   }
-  const copy = rows => rows.slice();
 
   // ------------------------------------------------------------------ characters (16x16, facing right)
   const BODY = [
@@ -38,19 +38,19 @@
     '..14422221111111', // 9
     '..1777777777771.', // 10 gold line
     '.188788888878881', // 11 float-ring collar
-    '..18888888888 1.', // 12
+    '..1888888888881.', // 12
     '...14222222241..', // 13 torso
     '...1441...1441..', // 14 legs
     '...1111...1111..', // 15 feet
-  ].map(r => r.replace(' ', '8'));
+  ];
   def('body_field', BODY);
 
   // pumping: side pose holding the lever with both hands (2 frames, 8f each)
-  const PUMP0 = copy(BODY);
+  const PUMP0 = BODY.slice();
   put(PUMP0, 12, 9, '1111');
   put(PUMP0, 12, 10, '1331');
   put(PUMP0, 13, 11, '111');
-  const PUMP1 = copy(BODY.slice(0, 15)); PUMP1.unshift('................');   // body dips 1px
+  const PUMP1 = BODY.slice(0, 15); PUMP1.unshift('................');   // body dips 1px
   put(PUMP1, 12, 12, '1111');
   put(PUMP1, 12, 13, '1331');
   put(PUMP1, 13, 14, '111');

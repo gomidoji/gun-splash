@@ -49,7 +49,6 @@
 
   const Z = () => ({ x: GS.ZONE.x * SC, y: GS.ZONE.y * SC, r: R(GS.ZONE.r * SC) });
   const pidx = dir => GS.poolByDir(STAGE, dir);
-  const MSG = () => GS.MOCK.play.messages;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
   // =====================================================================
@@ -59,11 +58,12 @@
     const N = GS.MOCK.play.normal, st = GS.stage(STAGE), sd = GS.PUMP_LAYOUT.stand;
     return N.actors.map(a => {
       const o = {
-        id: a.id, name8: a.name8, team: a.team, self: !!a.self, x: a.x * SC, y: a.y * SC,
+        id: a.id, team: a.team, self: !!a.self, x: a.x * SC, y: a.y * SC,
         hp: a.hp, water: a.water, weapon: a.weapon, pose: a.pose, faceLeft: !!a.faceLeft,
         alive: a.alive !== false, act: a.act, dir: a.faceLeft ? 8 : 0, ang: a.faceLeft ? Math.PI : 0,
         flashT: 0, lastFlash: -99, hpBarT: 0, charge: 0, locked: false, aimA: null, recoil: 0,
         ko: -1, moving: false, gcool: 0, gcoolTotal: 0, vulnerable: false, gold: false,
+        cool: { normal: 0, splash: 0, long: 0 }, coolT: { normal: 12, splash: 48, long: 900 },   // waits, as the live view keeps them
       };
       if (a.act === 'pump') { const tp = st.taps[a.pump || 0]; o.pumpIdx = a.pump || 0; o.x = tp.x * SC + sd[0]; o.y = tp.y * SC + sd[1]; }
       o.hx = o.x; o.hy = o.y;
@@ -80,14 +80,14 @@
       time0: N.time, cap0: { blue: N.capture.blue, orange: N.capture.orange }, start: 0, running: true,
       pools: st.pools.map(() => null), pumps: st.taps.map(() => null), msg: { q: [], cur: null },
       weapon: 0, hudId: 0, label: null, follow: null, timeFix: null, capFix: null, noDry: false,
-      cool: { normal: 0, splash: 0, long: LONG_WAIT0 }, coolTotal: { normal: 12, splash: 48, long: 900 },
-      glint: { normal: 0, splash: 0, long: 0 }, lastWait: { normal: 0, splash: 0, long: 0 }, gcool: 0, gcoolTotal: 0,
-      hpShown: 0, userAim: null, shotN: 0, wedge: null, dryF: -1, koQueue: [], dim: false, lockId: -1, lockF: 0,
+      glint: { normal: 0, splash: 0, long: 0 }, lastWait: { normal: 0, splash: 0, long: 0 },
+      hpShown: 0, userAim: null, shotN: 0, wedge: null, dryAt: st.pools.map(() => -1), koQueue: [], dim: false, lockId: -1, lockF: 0,
       stop: 0,                                   // hit stop: frames the runtime holds the sim still (see hitStop)
     };
     N.pools.forEach(p => { s.pools[pidx(p.dir)] = { level: p.level, water: p.water, capacity: p.capacity, level0: p.level, water0: p.water }; });
     N.pumps.forEach(p => { s.pumps[pidx(p.dir)] = { level: p.level, water: p.water, operating: false, footOn: false }; });
     const A = s.actors, you = A[0];
+    you.cool.long = LONG_WAIT0;
     switch (kind) {
       case 'countdown':
         s.start = CD_MSG; s.time0 = 90; s.cap0 = { blue: 0, orange: 0 }; s.zone = 'neutral'; s.x2 = null; s.capturing = null; s.noDry = true;
@@ -95,7 +95,7 @@
         A[2].pose = 'field'; A[2].preMatch = true;
         s.pools.forEach((p, i) => { const c = st.pools[i]; p.water = p.water0 = c.initial; p.level = p.level0 = GS.poolLevel(c.initial, c.capacity); });
         s.pumps.forEach(p => { p.level = 4; p.water = 100; });
-        s.cool.long = 0;
+        you.cool.long = 0;
         break;
       case 'contest': {
         const kai = A[3]; kai.x = kai.hx = 650 * SC; kai.y = kai.hy = 372 * SC; kai.still = true;
@@ -114,12 +114,12 @@
         A.forEach(a => { if (F_.waters[a.id] != null) a.water = F_.waters[a.id]; });
         A[2].pose = 'field'; A[2].act = null;
         A[3].approach = { x: 640 * SC, y: 345 * SC };
-        A[5].approach = { x: 760 * SC, y: 330 * SC }; A[5].act = 'fire-weak';
+        A[5].approach = { x: 760 * SC, y: 330 * SC };
         break;
       }
       case 'spectate':
         s.koQueue.push({ f: 0, id: 0 });
-        s.hudId = M.spectate.follow; s.follow = M.spectate.follow; s.label = M.spectate.label;
+        s.hudId = s.follow = M.spectate.follow; s.label = 'WATCH ' + GS.NAME8[s.follow];   // as pickFollow (live)
         break;
     }
     s.hpShown = A[s.hudId].hp;
@@ -132,10 +132,11 @@
   function makeEndSim(kind) {
     const s = makeSim('normal');
     s.kind = kind; s.running = false;           // no script: the pumps stay idle, the clock holds
+    s.endE = endInfo(MOCK_END[kind]);
     const A = s.actors;
     const down = a => { a.alive = false; a.pose = 'down'; a.charge = 0; };
-    // ミオ fell next to her pump; レン and ナギ are down
-    down(A[2]); A[2].act = null; down(A[4]); A[5].act = null;
+    // ミオ fell next to her pump and レン is down; ナギ goes down in end-set / end-final only
+    down(A[2]); down(A[4]);
     const kai = A[3];
     if (kind === 'end-set') { s.timeFix = 28; s.capFix = { blue: 30.0, orange: 11.2 }; down(A[5]); }
     if (kind === 'end-final') { s.timeFix = 35; s.capFix = { blue: 22.6, orange: 11.2 }; down(A[5]); s.koQueue.push({ f: 0, id: 3 }); kai.alive = true; }
@@ -263,45 +264,45 @@
 
   function loopReset(s) {
     s.pools.forEach(p => { p.level = p.level0; p.water = p.water0; });
-    s.dryF = -1;
-    if (s.kind !== 'countdown') s.cool.long = LONG_WAIT0;
+    s.dryAt.fill(-1);
+    if (s.kind !== 'countdown') s.actors[0].cool.long = LONG_WAIT0;
   }
 
   function fireYou(s) {
     const you = s.actors[0], w = WEAP[s.weapon];
     if (!you.alive || you.pose !== 'field') return;
-    if (Math.max(s.gcool, s.cool[w]) > 0) return;
+    if (Math.max(you.gcool, you.cool[w]) > 0) return;
     const p = aimPoint(s), base = Math.atan2(p.y - you.y - GS.ACTOR_LAYOUT.gunDy, p.x - you.x);
     const ang = base + WOB[s.shotN % 8] * (s.userAim ? 0.5 : 1);
     if (you.water >= COST[w]) {
       if (w !== 'normal') return;                 // the mock only auto-fires the normal gun
-      shoot(s, you, ang, 'normal', { sound: true }); s.gcool = s.gcoolTotal = 12; s.cool.normal = 12;
+      shoot(s, you, ang, 'normal', { sound: true }); you.gcool = you.gcoolTotal = 12; you.cool.normal = 12;
     } else {
-      shoot(s, you, ang, 'weak', { sound: true }); s.gcool = s.gcoolTotal = 36;
+      shoot(s, you, ang, 'weak', { sound: true }); you.gcool = you.gcoolTotal = 36;
     }
     s.shotN++;
   }
 
   function script(s, lf) {
-    const A = s.actors, you = A[0], ao = A[1], mio = A[2], kai = A[3], nagi = A[5], M = MSG(), k = s.kind;
+    const A = s.actors, you = A[0], ao = A[1], mio = A[2], kai = A[3], nagi = A[5], k = s.kind;
     if (lf === 0) loopReset(s);
-    // ---- messages
-    if (k === 'demo') { if (lf % 120 === 0) pushMsg(s, 'tip', GS.MOCK.play.demo.tips[(lf / 120) % 4], 'std'); }
+    // ---- messages (the live match's lines, TXT)
+    if (k === 'demo') { if (lf % 120 === 0) pushMsg(s, 'tip', TXT.demo[(lf / 120) % 4], 'std'); }
     else if (lf === 0) {
-      if (k === 'normal') pushMsg(s, 'capture', M.blueCapture, 'blue', { sfx: 'capture' });
-      if (k === 'contest') pushMsg(s, 'capture', M.contest, 'std');
-      if (k === 'lowhp') pushMsg(s, 'lowhp', M.hp6, 'danger');
+      if (k === 'normal') pushMsg(s, 'capture', TXT.blue, 'blue', { sfx: 'capture' });
+      if (k === 'contest') pushMsg(s, 'capture', TXT.contest, 'std');
+      if (k === 'lowhp') pushMsg(s, 'lowhp', TXT.hp6, 'danger');
       // the seconds are the real remaining time (game.mjs: min(15, remaining)), so TIME 12 says のこり12秒
-      if (k === 'finale') pushMsg(s, 'finale', M.finale.replace(/\d+秒/, Math.ceil(timeAt(s, s.f) - 1e-9) + '秒'), 'danger', { dur: 180, sfx: 'buzz' });
-      if (k === 'spectate') pushMsg(s, 'self', M.selfDown, 'danger');
-      if (k === 'countdown' && s.f === s.start) { pushMsg(s, 'start', M.start, 'std'); pushMsg(s, 'capture', M.blueCapture, 'blue', { sfx: 'capture' }); }
+      if (k === 'finale') pushMsg(s, 'finale', TXT.finale(Math.ceil(timeAt(s, s.f) - 1e-9)), 'danger', { dur: 180, sfx: 'buzz' });
+      if (k === 'spectate') pushMsg(s, 'self', TXT.selfDown, 'danger');
+      if (k === 'countdown' && s.f === s.start) { pushMsg(s, 'start', TXT.start, 'std'); pushMsg(s, 'capture', TXT.blue, 'blue', { sfx: 'capture' }); }
     }
     if (k === 'finale' && lf === 12) s.ev.push({ sfx: 'buzz' });
     if (!s.noDry && lf === 300) {
-      const i = pidx('北'); s.pools[i].level = 0; s.pools[i].water = 0; s.dryF = s.f;
-      if (k !== 'demo') pushMsg(s, 'dry', M.dry, 'std', { sfx: 'dry' });
+      const i = pidx('北'); s.pools[i].level = 0; s.pools[i].water = 0; s.dryAt[i] = s.f;
+      if (k !== 'demo') pushMsg(s, 'dry', TXT.dry('北'), 'std', { sfx: 'dry' });
     }
-    if (s.capturing === 'blue' && k !== 'demo' && capAt(s, s.f - 1, 'blue') < 25 && capAt(s, s.f, 'blue') >= 25) pushMsg(s, 'capture', M.blue25, 'blue');
+    if (s.capturing === 'blue' && k !== 'demo' && capAt(s, s.f - 1, 'blue') < 25 && capAt(s, s.f, 'blue') >= 25) pushMsg(s, 'capture', TXT.blue25, 'blue');
     if (k === 'lowhp' && lf % 51 === 0) s.ev.push({ sfx: 'heart' });
     if (k === 'finale') {
       const t0 = Math.ceil(timeAt(s, s.f - 1) - 1e-9), t1 = Math.ceil(timeAt(s, s.f) - 1e-9);
@@ -393,7 +394,7 @@
 
   // Both paths: the countdown window's three lines, and its sounds and screen-reader lines at frame f: a beep with
   // each number (the first one read with the window text), then GO (no subtitle: all of it is on screen).
-  function countdownLines(s) { return s.real ? realCountdownLines(s) : GS.MOCK.play.countdown.lines; }
+  function countdownLines(s) { const id = s.stage || STAGE; return [GS.stage(id).tag + ' ' + romStageName(id)].concat(TXT.rule); }
   function countdownCues(s, f) {
     const n = CD_BEEPS.indexOf(f);
     if (n >= 0) {
@@ -415,14 +416,13 @@
     s.f++; s.ev = [];
     const f = s.f, A = s.actors;
     A.forEach(a => { if (a.flashT > 0) a.flashT--; if (a.hpBarT > 0) a.hpBarT--; if (a.gcool > 0) a.gcool--; if (a.recoil > 0) a.recoil--; });
-    for (const w of WEAP) if (s.cool[w] > 0) s.cool[w]--;
-    if (s.gcool > 0) s.gcool--;
+    for (const w of WEAP) if (A[0].cool[w] > 0) A[0].cool[w]--;
     const ha = hudActor(s);
     if (s.hpShown > ha.hp) s.hpShown = Math.max(ha.hp, s.hpShown - 0.75);
     for (let i = s.koQueue.length - 1; i >= 0; i--) if (s.koQueue[i].f === f) { koActor(s, A[s.koQueue[i].id]); s.koQueue.splice(i, 1); }
     if (s.hitIntro && f === 0) {
       const you = A[0]; you.flashT = 2; you.lastFlash = 0;
-      s.wedge = { t0: 0, side: 'right', y: you.y };
+      s.wedge = { t0: 0, y: you.y };
       s.ev.push({ shake: [2, 4] }); s.ev.push({ sfx: 'hit' });
       hitStop(s, STOP_HIT);
     }
@@ -465,17 +465,8 @@
   }
 
   // waits (frames) as seen on the HUD
-  function waitOf(s, w) {
-    if (s.real) { const a = hudActor(s); return w === a.weapon ? Math.max(a.gcool, a.cool[w]) : a.cool[w]; }
-    if (s.hudId !== 0) { const a = hudActor(s); return w === a.weapon ? a.gcool : 0; }
-    return w === WEAP[s.weapon] ? Math.max(s.gcool, s.cool[w]) : s.cool[w];
-  }
-  function totalOf(s, w) {
-    if (s.real) { const a = hudActor(s); return (w === a.weapon && a.gcool > a.cool[w] ? a.gcoolTotal : a.coolT[w]) || 1; }
-    if (s.hudId !== 0) return hudActor(s).gcoolTotal || 1;
-    if (w === WEAP[s.weapon] && s.gcool > s.cool[w]) return s.gcoolTotal || 1;
-    return s.coolTotal[w];
-  }
+  function waitOf(s, w) { const a = hudActor(s); return w === a.weapon ? Math.max(a.gcool, a.cool[w]) : a.cool[w]; }
+  function totalOf(s, w) { const a = hudActor(s); return (w === a.weapon && a.gcool > a.cool[w] ? a.gcoolTotal : a.coolT[w]) || 1; }
   function hudWeapon(s) { return s.hudId === 0 ? WEAP[s.weapon] : hudActor(s).weapon; }
 
   // =====================================================================
@@ -821,19 +812,11 @@
   }
 
   function radarSnap(s) {
-    if (s.real) {
-      const f = Math.max(0, s.f);
-      return {
-        stage: s.stage, zone: s.zone, cam: s.cam, blocks: s.blocks,
-        pools: s.pools.map((p, i) => ({ ratio: p.water / p.capacity, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
-        pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating })),
-        actors: s.actors.map(a => ({ x: a.x / SC, y: a.y / SC, team: a.team, self: a.self, alive: a.alive, charging: a.charge > 0 })),
-      };
-    }
-    const north = pidx('北'), f = Math.max(0, s.f);
+    const f = Math.max(0, s.f);
     return {
-      stage: STAGE, zone: s.zone, cam: s.cam,
-      pools: s.pools.map((p, i) => ({ ratio: p.level <= 0 ? 0 : p.water / p.capacity, dryBlink: i === north && s.dryF >= 0 ? f - s.dryF : undefined })),
+      stage: s.stage || STAGE, zone: s.zone, cam: s.cam, blocks: s.blocks,   // blocks: live only (else the stage's own)
+      // ratio: the real water (live); the mock's script empties a pool by its level, so level 0 reads dry
+      pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
       pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating })),
       actors: s.actors.map(a => ({ x: a.x / SC, y: a.y / SC, team: a.team, self: a.self, alive: a.alive, charging: a.charge > 0 })),
     };
@@ -933,15 +916,15 @@
     c.restore();
     // info
     const A = s.actors, ab = A.filter(a => a.team === 'blue' && a.alive).length, ao = A.filter(a => a.team === 'orange' && a.alive).length;
-    const st = s.real ? GS.stage(s.stage) : null;
-    GS.text8(c, st ? st.tag : 'STAGE 1', 144, 64, { set: st ? st.tagSet : 'H0' });
+    const st = GS.stage(stage);
+    GS.text8(c, st.tag, 144, 64, { set: st.tagSet });
     GS.text8(c, 'TIME  ' + GS.pad(shownTime(s), 2, '0'), 144, 76);
     GS.text8(c, 'ALIVE', 144, 88);
     GS.text8(c, String(ab), 192, 88, { set: 'H1' }); GS.text8(c, '-', 200, 88); GS.text8(c, String(ao), 208, 88, { set: 'H2' });
     GS.text8(c, 'WATER', 144, 100);
     GS.text8(c, s.real ? GS.pad(s.fieldWater, 3) + '/' + s.fieldTotal : GS.pad(fieldWater(s), 3) + '/900', 144, 110, { set: 'H5' });
     GS.text8(c, WEAPON_LABEL[hudWeapon(s)], 144, 122);
-    GS.text16(c, st ? st.short + ' ' + romStageName(s.stage) : GS.MOCK.play.pause.stageLine, 16, 140);
+    GS.text16(c, st.short + ' ' + romStageName(stage), 16, 140);
     menu.draw(c, t);
   }
 
@@ -955,11 +938,14 @@
     const b = red ? 5 : 7;
     return { slow: false, flash: !red, banner: b, out: b + 16 + 90 };
   }
-  const END_RESULT = { 'end-final': 'win-1', 'end-set': 'win-1', 'end-timeup': 'lose-1', 'end-draw': 'draw-1' };
-  const END_JINGLE = { 'end-final': 'win', 'end-set': 'win', 'end-timeup': 'lose', 'end-draw': 'draw' };
+  // the decisions the mock end-* scenes show (game.mjs winner / reason): endInfo words the banner as in a live match
+  const MOCK_END = {
+    'end-final': { winner: 0, reason: '全滅' }, 'end-set': { winner: 0, reason: '陣地を30秒確保' },
+    'end-timeup': { winner: 1, reason: 'タイムアップ' }, 'end-draw': { winner: null, reason: 'タイムアップ' },
+  };
   const END_TONE = { win: 'blue', lose: 'orange', draw: 'std' };
   function drawEnd(L, s, kind, t) {
-    const E = s.endE || GS.MOCK.play.end[kind], T = endTiming(kind), c = L.hud;
+    const E = s.endE, T = endTiming(kind), c = L.hud;
     // hide the YOU ▼ once the banner is up: through the half band it read as a stray glyph between the words
     drawScene(L, s, { noMsg: true, noMarker: t >= T.banner });
     GS.fx.flash = T.flash && t >= 5 && t < 7 ? 1 : 0;
@@ -991,13 +977,17 @@
   // =====================================================================
   const mock = { kind: null, sim: null, lock: 0, mouseAim: false, leave: -1, menu: null, pauseFrom: 'normal', closing: -1, resultAt: -1 };
 
+  // The queue is taken first and each event stands alone: a sound or announcement that throws is dropped, and
+  // neither plays again next frame nor holds up the ones behind it.
   function consumeEvents(s) {
-    for (const e of s.ev) {
-      if (e.sfx) GS.sfx(e.sfx, e.pan != null ? { pan: e.pan } : undefined);
-      if (e.say) GS.shell.say(e.say, e.sub === false ? { sub: false } : { tone: e.tone });
-      if (e.shake) GS.shake(e.shake[0], e.shake[1]);
+    const ev = s.ev; s.ev = [];
+    for (const e of ev) {
+      try {
+        if (e.sfx) GS.sfx(e.sfx, e.pan != null ? { pan: e.pan } : undefined);
+        if (e.say) GS.shell.say(e.say, e.sub === false ? { sub: false } : { tone: e.tone });
+        if (e.shake) GS.shake(e.shake[0], e.shake[1]);
+      } catch (err) { GS.warnOnce('play:event', '[play] event dropped', err); }
     }
-    s.ev = [];
   }
 
   function goPause() { GS.go('play', 'pause', { from: mock.kind, sim: mock.sim }); }
@@ -1033,7 +1023,7 @@
     else {
       if (input.pressed('pause')) { goPause(); return; }
       if (input.pressed('restart')) { GS.go('play', 'countdown'); return; }
-      if (input.pressed('weapon') && s.hudId === 0) { s.weapon = (s.weapon + 1) % 3; GS.sfx('cursor'); setDeckWeapon(); }
+      if (input.pressed('weapon') && s.hudId === 0) { s.weapon = (s.weapon + 1) % 3; s.actors[0].weapon = WEAP[s.weapon]; GS.sfx('cursor'); setDeckWeapon(); }
       if (s.hudId === 0) userAim(s, input);
     }
     if (t > 0) { if (s.stop > 0) s.stop--; else advance(s); }   // hit stop: hold the scene, keep drawing
@@ -1053,20 +1043,22 @@
     // the window shows PAUSE, so no subtitle. The menu then announces the selected item.
     GS.shell.say('ポーズ', { sub: false });
   }
-  function updatePause(t, input) {
-    if (t === 0) { GS.sfx('pause'); GS.shell.setCursor(''); GS.activeMenu = mock.menu; mock.menu.setIndex(mock.menu.index); }
-    if (mock.closing >= 0) { mock.closing++; if (mock.closing >= 6) GS.go('play', mock.pauseFrom, { sim: mock.sim }); return; }
-    if (mock.leave >= 0) { mock.leave++; if (mock.leave >= 16) goTitle('stage1'); return; }
-    if (input.pressed('restart')) { GS.go('play', 'countdown'); return; }
+  // Both paths: one step of the pause menu. P = mock / real (menu, closing, leave); go = that path's ways out
+  // (resume after the 6f close, retry at once, stage select after the 16f fade).
+  function pauseStep(P, t, input, go) {
+    if (t === 0) { GS.sfx('pause'); GS.shell.setCursor(''); GS.activeMenu = P.menu; P.menu.setIndex(P.menu.index); }
+    if (P.closing >= 0) { if (++P.closing >= 6) go.resume(); return; }
+    if (P.leave >= 0) { if (++P.leave >= 16) go.stage(); return; }
+    if (input.pressed('restart')) { go.retry(); return; }
     if (t < 6) return;                          // window still opening: the menu waits
-    if (input.pressed('pause') || input.pressed('back')) { mock.closing = 0; return; }
-    const id = mock.menu.update(input);
-    if (id === 'cont') { GS.sfx('ok'); mock.closing = 0; }
-    else if (id === 'retry') { GS.sfx('ok'); GS.go('play', 'countdown'); }
-    else if (id === 'stage') { GS.sfx('ok'); mock.leave = 0; GS.transition('fadeOut', { frames: 16 }); }
-    else if (id === 'manual') { GS.sfx('ok'); GS.shell.openManual('p8'); }
+    if (input.pressed('pause') || input.pressed('back')) { P.closing = 0; return; }
+    const id = P.menu.update(input);
+    if (id === 'cont') { GS.sfx('ok'); P.closing = 0; }
+    else if (id === 'retry') { GS.sfx('ok'); go.retry(); }
+    else if (id === 'stage') { GS.sfx('ok'); P.leave = 0; GS.transition('fadeOut', { frames: 16 }); }
+    else if (id === 'manual') { GS.sfx('ok'); GS.shell.openManual('p8'); }   // GS.app.openManual is this same call
   }
-  function drawPause(L, t) { drawPauseOf(L, t, mock.sim, mock.menu, mock.closing); }
+  const MOCK_PAUSE = { resume: () => GS.go('play', mock.pauseFrom, { sim: mock.sim }), retry: () => GS.go('play', 'countdown'), stage: () => goTitle('stage1') };
   function drawPauseOf(L, t, s, menu, closing) {
     drawScene(L, s, { noMsg: true, aim: null });
     let dim, open;
@@ -1079,19 +1071,23 @@
   function enterEnd(st) {
     mock.kind = st; mock.sim = makeEndSim(st); advance(mock.sim); mock.resultAt = -1;
   }
+  // Both paths, at end-clock t: end-final's slow motion (a step every 6f over t5-50, then every frame), the banner's
+  // line, the jingle 16f later (o = 'win' | 'lose' | 'draw') and the mosaic out. P = mock / real (resultAt).
+  // True on the frame the result screen is due.
+  function endStep(P, s, t, o, step) {
+    const T = endTiming(s.kind), E = s.endE;
+    if (T.slow && t >= 5 && (t > 50 || (t - 5) % 6 === 0)) step(s);
+    if (t === T.banner) GS.shell.say(E.banner + ' ' + E.sub, { tone: END_TONE[o] });
+    if (t === T.banner + 16) GS.sfx(o);         // the jingle plays here once (a live result page 1 never repeats it)
+    if (t === T.out) { GS.transition('mosaicOut'); P.resultAt = t + OUT_FADE() + 8; }
+    if (P.resultAt < 0 || t < P.resultAt) return false;
+    P.resultAt = -1; return true;
+  }
   function updateEnd(t) {
-    const s = mock.sim, T = endTiming(s.kind);
+    const s = mock.sim, o = outcomeOf(MOCK_END[s.kind]);
     if (t === 0) GS.shell.setCursor('');
-    if (t > 0) {
-      if (T.slow && t >= 5 && t <= 50) { if ((t - 5) % 6 === 0) advance(s); }
-      else if (T.slow && t > 50) advance(s);
-    }
-    if (t === T.banner) { const E = GS.MOCK.play.end[s.kind]; GS.shell.say(E.banner + ' ' + E.sub, { tone: END_TONE[END_JINGLE[s.kind]] }); }
-    if (t === T.banner + 16) GS.sfx(END_JINGLE[s.kind]);
-    if (t === T.out) { GS.transition('mosaicOut'); mock.resultAt = t + OUT_FADE() + 8; }
-    if (mock.resultAt >= 0 && t >= mock.resultAt) {
-      mock.resultAt = -1;
-      if (GS.screens.result) GS.go('result', END_RESULT[s.kind], { from: s.kind });
+    if (endStep(mock, s, t, o, advance)) {
+      if (GS.screens.result) GS.go('result', o + '-1', { from: s.kind });
       else goTitle('title');
     }
     consumeEvents(s);
@@ -1107,7 +1103,9 @@
   const DEMO_MAX = 1800;                             // the title demo shows at most 30 s of a match
   const TEAMS = ['blue', 'orange'];
   const LIVE_PAUSABLE = ['countdown', 'normal', 'spectate'];
-  const TXT = {                                       // message lines (names, compass and seconds are filled in)
+  const TXT = {                                       // message lines of both paths (names are filled in where they are used)
+    dry: dir => dir + 'の 水たまりが 枯れた', finale: sec => '水が つきた! のこり' + sec + '秒',   // the pool's compass name, the seconds left
+    rule: ['陣地を 30秒 確保するか', 'あいてを ぜんめつで かち!'],   // the countdown window, under the stage's name
     start: '中央の 陣地を とれ!', blue: 'ブルーが 陣地を 確保!', orange: 'オレンジが 陣地を 確保!', contest: '陣地を とりあい中!',
     neutral: '陣地が 中立に もどった', selfDown: 'やられた… なかまを おうえん', hp30: '体力わずか! かくれよう',
     hp6: '通常弾 1発で ダウン!', hp4: 'あと 1発で ダウン!', blue25: 'ブルー あと5秒で かち!', orange25: 'オレンジ あと5秒で かち!',
@@ -1131,7 +1129,6 @@
   const youWeapon = () => real.pendingWeapon || GS.app.game.actors[0].weapon;
 
   function romStageName(id) { const st = GS.stage(id); return st ? (st.nameRom ? st.nameRom.join('') : st.name) : ''; }
-  function realCountdownLines(s) { const l = GS.MOCK.play.countdown.lines; return [GS.stage(s.stage).tag + ' ' + romStageName(s.stage), l[1], l[2]]; }
   function poolDir(stage, i) { const st = GS.stage(stage), p = st && st.pools[i]; return p && p.dir ? p.dir : ''; }
 
   // The Game operates a pump AT its tap point, so live draws the pump art one PUMP_LAYOUT.stand away: the
@@ -1156,7 +1153,7 @@
   function makeView(kind) {
     const app = GS.app, g = app.game, id = g.stage ? g.stage.id : 'tutorial', C = app.rules.CONFIG;
     const v = {
-      real: true, kind, stage: id, stageNo: app.stageNo(id), round: app.round, f: 0,
+      real: true, kind, stage: id, round: app.round, f: 0,
       actors: [], bullets: [], parts: [], beams: [], ev: [],
       cam: { x: 0, y: 0 }, iris: [128, 112], zone: 'neutral', x2: null, capturing: null, finale: false,
       remaining: g.remainingTime(), scores: g.scores.slice(),
@@ -1176,7 +1173,7 @@
     g.effects.forEach(e => v.seenFx.add(e)); g.events.forEach(e => v.seenEv.add(e));
     prewarm(id);
     v.actors = g.actors.map(ga => ({
-      g: ga, id: ga.id, name8: GS.NAME8[ga.id], team: TEAMS[ga.team], self: ga.id === 0, alive: ga.alive, was: ga.alive,
+      g: ga, id: ga.id, team: TEAMS[ga.team], self: ga.id === 0, alive: ga.alive, was: ga.alive,
       x: ga.x * SC, y: ga.y * SC, hp: ga.hp, water: ga.water, weapon: ga.weapon, pose: 'field', faceLeft: ga.team === 1,
       dir: ga.team ? 8 : 0, ang: ga.aim, flashT: 0, lastFlash: -99, hpBarT: 0, charge: 0, chargeLv: 0, locked: false, wasLocked: false,
       aimA: null, rayX: null, rayY: null, recoil: 0, flinch: 0, ko: -1, moving: false, vulnerable: false, gold: false, slow: false, pumpNear: false,
@@ -1366,7 +1363,7 @@
     });
   }
 
-  // pools running dry (compass from data.js, not game.mjs's label)
+  // pools running dry (the compass name from data.js)
   // A pump trickling into a pool that is being drained empties it again and again: announce (and blink the
   // radar) once, then again only after the pool held 20% of its capacity.
   function matchPools(v, g, demo) {
@@ -1375,7 +1372,7 @@
       if (p.water >= p.capacity * 0.2) v.dryArmed[i] = true;
       if (v.poolW[i] > 0 && p.water <= 0 && v.dryArmed[i]) {
         v.dryArmed[i] = false; v.dryAt[i] = f;
-        if (!demo) pushMsg(v, 'dry', poolDir(v.stage, i) + 'の 水たまりが 枯れた', 'std', { sfx: 'dry' });
+        if (!demo) pushMsg(v, 'dry', TXT.dry(poolDir(v.stage, i)), 'std', { sfx: 'dry' });
       }
       v.poolW[i] = p.water;
     });
@@ -1388,7 +1385,7 @@
       v.seenEv.add(e);
       if (e.type === 'item' && e.actor === 0 && !demo) pushMsg(v, 'item', TXT.items[e.item], 'blue');
       if (e.type === 'finale' && !demo) {
-        pushMsg(v, 'finale', '水が つきた! のこり' + Math.ceil(g.remainingTime() - 1e-8) + '秒', 'danger', { dur: 180, sfx: 'buzz' });
+        pushMsg(v, 'finale', TXT.finale(Math.ceil(g.remainingTime() - 1e-8)), 'danger', { dur: 180, sfx: 'buzz' });
         const cur = v.msg.cur;                    // the most urgent line: an open window closes now (6f) to make room
         if (cur && cur.kind !== 'finale' && cur.t < cur.dur + 6) cur.t = cur.dur + 6;
       }
@@ -1527,11 +1524,10 @@
   // pose 'pump'). The HUD shows PUMP for that walk too: the same test on YOU's input of this step, which the next
   // update repeats. Bots (autopilot) and the dead never show it.
   function pumpNear(g, ctl) {
-    const rules = GS.app.rules, C = rules.CONFIG, a = g.actors[0];
+    const a = g.actors[0];
     if (g.state !== 'playing' || g.autopilot || !a.alive || a.tapId != null) return false;
     if (Math.hypot(ctl.x || 0, ctl.y || 0) >= 1e-8) return false;
-    return g.taps.some(t => g.usableTap(t) && rules.distance(a, t) <= C.tapRadius
-      && !g.actors.some(b => b.alive && b.id !== a.id && rules.distance(b, t) < C.radius * 2));
+    return !!g.tapInReach(a);
   }
 
   // spectate: follow a living ally (the HUD shows that ally, WATCH name)
@@ -1558,7 +1554,7 @@
   const outcomeOf = g => (g.winner === 0 ? 'win' : g.winner === 1 ? 'lose' : 'draw');
 
   function goRealEnd(v) {
-    const app = GS.app, g = app.game, E = endInfo(g) || Object.assign({ kind: 'end-timeup' }, GS.MOCK.play.end['end-timeup']);
+    const app = GS.app, g = app.game, E = endInfo(g) || endInfo(MOCK_END['end-timeup']);
     v.endE = E; v.kind = E.kind; v.dim = g.winner === 1; v.msg.q = []; v.msg.cur = null; v.stop = 0;
     app.countdown = -1;
     app.recordResult();                         // once per round (idle-safe); a later R cannot lose the decided result
@@ -1612,7 +1608,7 @@
     } else { real.v.kind = st; if (p.resume) real.lock = 10; }   // back from pause: 10f without input
     if (ENDS.indexOf(st) >= 0) {
       if (!real.v.endE) {
-        real.v.endE = endInfo(app.game) || Object.assign({ kind: st }, GS.MOCK.play.end[st]);
+        real.v.endE = endInfo(app.game) || endInfo(MOCK_END[st]);
         real.v.dim = app.game.winner === 1;
       }
       // The end timing counts from the decision. goRealEnd (cont) enters inside the deciding step, whose frame already
@@ -1651,20 +1647,8 @@
     syncDeckWeapon(v);
   }
 
-  function updateRealPause(t, input) {
-    const app = GS.app;
-    if (t === 0) { GS.sfx('pause'); GS.shell.setCursor(''); GS.activeMenu = real.menu; real.menu.setIndex(real.menu.index); }
-    if (real.closing >= 0) { if (++real.closing >= 6) GS.go('play', real.pauseFrom, { live: true, resume: true }); return; }
-    if (real.leave >= 0) { if (++real.leave >= 16) { real.leave = -1; app.toStageSelect(); } return; }
-    if (input.pressed('restart')) { app.retry(); return; }
-    if (t < 6) return;                          // window still opening: the menu waits
-    if (input.pressed('pause') || input.pressed('back')) { real.closing = 0; return; }
-    const id = real.menu.update(input);
-    if (id === 'cont') { GS.sfx('ok'); real.closing = 0; }
-    else if (id === 'retry') { GS.sfx('ok'); app.retry(); }
-    else if (id === 'stage') { GS.sfx('ok'); real.leave = 0; GS.transition('fadeOut', { frames: 16 }); }
-    else if (id === 'manual') { GS.sfx('ok'); app.openManual('p8'); }
-  }
+  // the live pause menu's ways out (see pauseStep)
+  const LIVE_PAUSE = { resume: () => GS.go('play', real.pauseFrom, { live: true, resume: true }), retry: () => GS.app.retry(), stage: () => { real.leave = -1; GS.app.toStageSelect(); } };
 
   function endAdvance(v) {                      // the decided field: effects run out, shots in flight land
     v.f++; tickView(v);
@@ -1675,20 +1659,11 @@
     });
   }
   function updateRealEnd(t0, input) {
-    const app = GS.app, v = real.v, g = app.game; if (!v) return;
-    const T = endTiming(v.kind), E = v.endE, o = outcomeOf(g);
+    const app = GS.app, v = real.v; if (!v) return;
+    const o = outcomeOf(app.game);
     if (t0 === 0) GS.shell.setCursor('');
     if (input.pressed('restart')) { app.retry(); return; }
-    const t = ++real.endT;                         // the end clock (see enterReal), not the screen's t0
-    if (t > 0) {
-      if (T.slow && t >= 5 && t <= 50) { if ((t - 5) % 6 === 0) endAdvance(v); }
-      else if (T.slow && t > 50) endAdvance(v);
-    }
-    if (t === T.banner) GS.shell.say(E.banner + ' ' + E.sub, { tone: END_TONE[o] });
-    if (t === T.banner + 16) GS.sfx(o);         // the jingle plays here once (a live result page 1 never repeats it)
-    if (t === T.out) { GS.transition('mosaicOut'); real.resultAt = t + OUT_FADE() + 8; }
-    if (real.resultAt >= 0 && t >= real.resultAt) {
-      real.resultAt = -1;
+    if (endStep(real, v, ++real.endT, o, endAdvance)) {   // the end clock (see enterReal), not the screen's t0
       app.recordResult();
       if (GS.screens.result) GS.go('result', o + '-1', { live: true, from: v.kind });
       else app.toTitle();
@@ -1765,13 +1740,13 @@
     update(t, input) {
       const st = GS.current.state;
       if (real.active) {
-        if (st === 'pause') updateRealPause(t, input);
+        if (st === 'pause') pauseStep(real, t, input, LIVE_PAUSE);
         else if (ENDS.indexOf(st) >= 0) updateRealEnd(t, input);
         else updateRealPlay(t, input);
         return;
       }
       if (FIELD_STATES.indexOf(st) >= 0) updateMockField(t, input);
-      else if (st === 'pause') updatePause(t, input);
+      else if (st === 'pause') pauseStep(mock, t, input, MOCK_PAUSE);
       else if (ENDS.indexOf(st) >= 0) updateEnd(t, input);
     },
     draw(L, t) {
@@ -1779,7 +1754,7 @@
       if (real.active) { drawReal(L, st, t); return; }
       if (!mock.sim) return;
       if (FIELD_STATES.indexOf(st) >= 0) drawMockField(L, mock.sim, false);
-      else if (st === 'pause') drawPause(L, t);
+      else if (st === 'pause') drawPauseOf(L, t, mock.sim, mock.menu, mock.closing);
       else if (ENDS.indexOf(st) >= 0) drawEnd(L, mock.sim, st, t);
     },
     still(st, L) {
@@ -1791,8 +1766,7 @@
         drawPauseWin(L.hud, s, 0, m, 1);
       } else if (ENDS.indexOf(st) >= 0) {
         // DRAW GAME drops one letter every 4f (last letter lands + bounces by k=46), so its still waits until k=48
-        const T = endTiming(st), E = GS.MOCK.play.end[st], hold = Math.min(T.banner + (E.drop ? 48 : 40), T.out - 1);
-        const s = makeEndSim(st);
+        const s = makeEndSim(st), T = endTiming(st), hold = Math.min(T.banner + (s.endE.drop ? 48 : 40), T.out - 1);
         for (let i = 0; i <= hold; i++) advance(s);
         drawEnd(L, s, st, hold);
       } else {

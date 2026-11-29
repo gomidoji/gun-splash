@@ -1,13 +1,17 @@
 <!doctype html>
-<!-- data-live: core.js waits (boot gate) until the module at the end installs the game.mjs rules, so the screen
-     photos and stage maps are drawn from the real stage data (js/data.js GS.setGameData), never from a copy. -->
-<html lang="ja" data-live>
+<!-- core.js waits (boot gate) until the module at the end installs the game.mjs rules, so the screen photos and
+     stage maps are drawn from the real stage data (js/data.js GS.setGameData), never from a copy. -->
+<html lang="ja">
 <head>
 <meta charset="utf-8">
+<!-- Only this site's own files are loaded; nothing is sent anywhere. The sha256 is the inline module at the end of
+     this file (tests/pages.test.mjs prints the new one when it changes); 'unsafe-inline' is for the style=""
+     positions of the pages. standalone.mjs drops this line: inside play.html the manual inherits that file's policy. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-qEZQXRgsz1ov/9mWEUx9OIm6n6DfzGLuLdEEWBKFx34='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>ガン・スプラッシュ 取扱説明書</title>
-<!-- 電子説明書。24ページの中綴じ冊子＋電子版の付録と、そのビューア。
+<!-- 電子説明書。24ページの中綴じ冊子＋袋とじ2ページ（ひみつ1・2）＋電子版の付録と、そのビューア。
      数値と文は src/game.mjs と本物の操作（js/core.js・shell.js・play.js）に合わせてある。 -->
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="manual.css">
@@ -700,6 +704,7 @@
 
 <div id="mv-live" class="sr" aria-live="polite" aria-atomic="true"></div>
 
+<script src="js/store.js"></script>
 <script src="js/j16-atlas.js"></script>
 <script src="js/core.js"></script>
 <script src="js/bgm.js"></script>

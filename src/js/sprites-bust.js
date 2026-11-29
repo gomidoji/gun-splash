@@ -178,17 +178,15 @@
 
   // arm + water gun (front layer)
   function arm(g, o) {
-    const L = grid(), A = grid();
+    const A = grid();
     const sleeve = (x, y, side) => (side > 0.5 ? '4' : '2');
+    let gun, gx, gy, cx, cy;   // the gun's art and where it is stamped, the centre of the glove round its grip
     switch (o.arm) {
-      case 'ready': {   // gun held level in front of the chest, nozzle forward
+      case 'ready':   // gun held level in front of the chest, nozzle forward
         seg(A, 12, 28, 23, 26, 1.8, sleeve);
         ell(A, 24.5, 26.5, 1.8, 1.6, '8');                   // glove on the grip
-        over(L, outline(A));
-        const G = grid(); stamp(G, GUN, 19, 19); over(L, G);
-        const H = grid(); ell(H, 25, 26.6, 1.6, 1.5, '8'); over(L, outline(H));
+        gun = GUN; gx = 19; gy = 19; cx = 25; cy = 26.6;
         break;
-      }
       case 'up': case 'up2': {   // win: fist raised beside the visor, elbow out, a SHORT gun pointing straight up
         // The arm is bent (shoulder -> elbow out to the right -> hand back in) and drawn in the dark shell
         // colour, the gun is white with a gold tip and no team colour, so arm + gun never read as one long
@@ -197,24 +195,21 @@
         const dark = (x, y, side) => (side < -1.1 ? '2' : '4');   // 1px lighter rim on the lit edge
         seg(A, 21, 27, 29, 20 - k, 1.7, dark);         // upper arm: shoulder -> elbow
         seg(A, 29, 20 - k, hx, hy + 1, 1.5, dark);     // forearm: elbow -> hand
-        over(L, outline(A));
-        const G = grid(); stamp(G, GUN_RAISED, hx - 3, hy - 9); over(L, G);
-        const H = grid(); ell(H, hx, hy, 1.6, 1.5, '8'); over(L, outline(H));   // glove round the grip
+        gun = GUN_RAISED; gx = hx - 3; gy = hy - 9; cx = hx; cy = hy;
         break;
       }
-      case 'down': default: {   // arm hanging, gun pointing down (lose / tired)
+      case 'down': default:   // arm hanging, gun pointing down (lose / tired)
         seg(A, 12, 28, 19, 28, 1.8, sleeve);
-        over(L, outline(A));
-        const G = grid(); stamp(G, GUN_DOWN, 18, 23); over(L, G);
-        const H = grid(); ell(H, 20.2, 29.4, 1.6, 1.5, '8'); over(L, outline(H));
-        break;
-      }
+        gun = GUN_DOWN; gx = 18; gy = 23; cx = 20.2; cy = 29.4;
     }
-    over(g, L);
+    // back to front: the arm, the gun (its art has its outline already), the glove round the grip
+    over(g, outline(A));
+    stamp(g, gun, gx, gy);
+    const H = grid(); ell(H, cx, cy, 1.6, 1.5, '8'); over(g, outline(H));
   }
   // small sweat drop beside the helmet (tired)
   const SWEAT = ['..1..', '.1c1.', '1cbb1', '1bbb1', '.111.'];
-  function sweat(g, x, y) { const L = grid(); stamp(L, SWEAT, x, y); over(g, L); }
+  function sweat(g, x, y) { stamp(g, SWEAT, x, y); }
 
   function build(o) {
     const g = grid();
@@ -233,7 +228,7 @@
   };
   for (const name in POSES) GS.defSprite(name, build(POSES[name]), { w: N, h: N });
 
-  // nozzle = GUN_NOZZLE moved by the stamp position (and rotation)
+  // ready (the level gun): GUN_NOZZLE moved by the gun's stamp position in arm()
   GS.BUST_LAYOUT = {
     // win: GUN_RAISED is stamped at hand - [3, 9]; the hand is RAISED_HAND (win1) or 2px higher (win2)
     muzzle: {

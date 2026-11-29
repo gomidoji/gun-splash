@@ -2,22 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, CONFIG, longRayEnd } from '../src/game.mjs';
 import { AimAssist } from '../src/aim.mjs';
-import { near } from './helpers.mjs';
+import { near, quietGame, ticks } from './helpers.mjs';
 
 const dt = 1 / 60;
 // Actor 0 at (200, 100) with a full tank and the long barrel selected; bots stand still.
 function setup() {
-  const g = new Game(2);
-  g.botControl = () => ({ x: 0, y: 0, aim: 0, shoot: false });
-  const a = g.actors[0];
+  const g = quietGame(2), a = g.actors[0];
   Object.assign(a, { x: 200, y: 100, weapon: 'long', water: 100 });
-  g.start();
   return { g, a };
 }
 // n updates with the same input (by default: hold fire, aiming right).
-function step(g, n, input = { shoot: true, aim: 0 }) {
-  for (let i = 0; i < n; i++) g.update(dt, input);
-}
+const step = (g, n, input = { shoot: true, aim: 0 }) => ticks(g, n, input);
 
 test('0.8-second charge reserves no water or cooldown and then hits the far target in the firing tick', () => {
   const { g, a } = setup();

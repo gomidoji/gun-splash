@@ -4,6 +4,9 @@
   "description": "Gun Splash: a 3-vs-3 water-pistol turf battle for the browser, in 16-bit console pixel art",
   "private": true,
   "license": "MIT",
+  "homepage": "https://github.com/gomidoji/gun-splash",
+  "repository": { "type": "git", "url": "git+https://github.com/gomidoji/gun-splash.git" },
+  "bugs": "https://github.com/gomidoji/gun-splash/issues",
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": { "start": "node server.mjs", "build": "node standalone.mjs", "fonts": "node fonts.mjs", "test": "node --test tests/*.test.mjs" }

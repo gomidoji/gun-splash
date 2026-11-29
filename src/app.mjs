@@ -2,8 +2,8 @@
  * Owns the real match (game.mjs) and implements window.GS.app for the classic ROM scripts in js/*.js.
  * The classic scripts never import modules: they read GS.app (and GS.app.rules).
  *
- * Boot order: index.html sets <html data-live>, so js/core.js holds the ROM loop (GS.boot), the launcher's
- * power-on and the hash routes until this module calls GS.installApp(app) (see core.js "boot gate").
+ * Boot order: js/core.js holds the ROM loop (GS.boot), the launcher's power-on and the hash routes until this
+ * module calls GS.installApp(app) (see core.js "boot gate").
  * GS.whenReady(fn) callbacks registered by classic scripts run inside installApp, before the first ROM frame.
  *
  * Screen convention: a screen drives the REAL match only when it was entered with params.live === true
@@ -35,14 +35,13 @@ const validStage = id => STAGE_IDS.indexOf(id) >= 0;
 // the fourth opens the special stage, which the stage select keeps secret until then). Saved
 // in localStorage (where it cannot be saved, it lasts while the page is open). ?unlock=1 opens every stage for
 // playtests and leaves the saved progress as it is.
-const PROGRESS_KEY = 'gs-progress-v1';
 const UNLOCK_ALL = query.get('unlock') === '1';
-let opened = GS.clamp(Math.floor(GS.loadPrefs(PROGRESS_KEY, { opened: 1 }).opened) || 1, 1, STAGE_IDS.length);   // open stages
+let opened = GS.loadProgress(STAGE_IDS.length);   // open stages
 let openedNow = null;    // the stage this round's win opened (the result says so)
 let newStage = null;     // the same, until the stage select first opens on it
 let unveil = null;       // the special stage, once opened, until the stage select has shown it (its static clears)
 const stageOpen = id => UNLOCK_ALL || stageNo(id) <= opened;
-const saveProgress = () => GS.savePrefs(PROGRESS_KEY, { opened });
+const saveProgress = () => GS.savePrefs(GS.PROGRESS_KEY, { opened });
 function openAfter(id) {
   if (UNLOCK_ALL || stageNo(id) !== opened || opened >= STAGE_IDS.length) return;
   opened++; saveProgress();
@@ -65,16 +64,12 @@ function resetGame(stageId, autopilot) {
   app.recorded = false;
   openedNow = null;
 }
-function syncStageState(id) { GS.state.stage = id; GS.state.stageNo = stageNo(id); }
-// startRound / retry / startDemo: a fresh match on the stage, then the play screen in `screenState` with
-// params.live. The title demo always runs on autopilot; a normal round only with ?auto=1.
-function startLiveMatch(stageId, screenState, from, demo) {
+// startRound / retry / startDemo: a fresh match on the stage, then the play screen (countdown; the title demo:
+// demo) with params.live. The title demo always runs on autopilot; a normal round only with ?auto=1.
+function startLiveMatch(stageId, demo) {
   app.demo = demo;
   resetGame(stageId, demo || AUTO);
-  syncStageState(stageId);
-  GS.go('play', screenState, demo
-    ? { live: true, demo: true, stage: stageId, stageNo: stageNo(stageId), from }
-    : { live: true, stage: stageId, stageNo: stageNo(stageId), from });
+  GS.go('play', demo ? 'demo' : 'countdown', { live: true });
 }
 
 const app = {
@@ -97,11 +92,11 @@ const app = {
     if (validStage(stageId)) app.selectedStage = stageId;
     // js/play.js (live path): 3-2-1-GO, game.start() at GO, game.update(1/60, input) in its fixed 60 fps update,
     // then the decision banner, recordResult() and result/<outcome>-1 with params.live.
-    startLiveMatch(app.selectedStage, 'countdown', 'title', false);
+    startLiveMatch(app.selectedStage, false);
   },
   // R / pause「やりなおす」/ result「もういちど」: same stage at once, no confirmation
   retry() {
-    startLiveMatch(app.selectedStage, 'countdown', 'retry', false);
+    startLiveMatch(app.selectedStage, false);
   },
   // pause「ステージ選択」/ result menu: stage select showing the selected stage (or the one a win just opened)
   toStageSelect() {
@@ -138,7 +133,7 @@ const app = {
     demoStage = (demoStage + 1) % DEMO_IDS.length;   // the demo walks through the stages in order
     // play/demo (live): game.start() at once, DEMO PLAY + tips; any input, the decision or 30 s -> 32f fade-out
     // -> endDemo(). Demo matches are never recorded.
-    startLiveMatch(DEMO_IDS[demoStage], 'demo', 'title', true);
+    startLiveMatch(DEMO_IDS[demoStage], true);
   },
   endDemo() {
     app.abandonRound();
@@ -149,17 +144,17 @@ const app = {
   abandonRound() {
     app.demo = false;
     resetGame(app.selectedStage, false);
-    syncStageState(app.selectedStage);
   },
   openManual(page) { GS.shell.openManual(page); },
   // Store this round's outcome once (call when the decided match hands over to the result screen); a win may open
-  // the next stage. Demo matches are never recorded. Returns 'win' | 'lose' | 'draw' | null.
+  // the next stage, unless a bot played it (?auto=1: a link must not be able to change what is saved). Demo matches
+  // are never recorded. Returns 'win' | 'lose' | 'draw' | null.
   recordResult() {
     if (game.state !== 'ended') return null;
     const r = outcome();
     if (!app.recorded && !app.demo) {
       app.session.record.push(r); app.recorded = true;
-      if (r === 'win' && game.stage) openAfter(game.stage.id);
+      if (r === 'win' && game.stage && !game.autopilot) openAfter(game.stage.id);
     }
     return r;
   },

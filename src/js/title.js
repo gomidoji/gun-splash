@@ -1,7 +1,7 @@
 /* ガン・スプラッシュ 復刻版 — title screens
  * States: boot (company logo), opening (perspective flyover of the courtyard + 4 captions), title (PUSH),
  * menu, option, stage1..stage5 (stage select; stage5 = the special stage: TV static and ？？？ until it is open).
- * Also exposes GS.screens.title.drawLogo / logoCanvas / LOGO_BOX for the manual cover.
+ * Also exposes GS.screens.title.logoCanvas / LOGO_BOX for the manual cover.
  * Plain classic script; everything is drawn into GS.layers with palette colours only.
  * Stage data (GS.STAGES / GS.RULES) is converted from game.mjs by data.js. With the real game (GS.app.live)
  * the menus drive it: しゅつげき -> GS.app.startRound(id), the stage shown is GS.app.selectedStage,
@@ -354,13 +354,13 @@
     }
   }
   const PUSH_PC = 'PUSH ENTER KEY', PUSH_TOUCH = 'TOUCH THE SCREEN';
-  // sT = scene time (intro: 0..55, complete >= 56). o = {push:bool, glint:0..1|null, mosaic}
+  // sT = scene time (intro: 0..55, complete >= 56). o = {push:bool, glint:0..1|null}
   function drawTitleScene(L, sT, f, o) {
     drawTitleBg(L, f);
     const mosaic = !reduced() && sT < 32 ? 16 - F(sT / 2) : 1;
     drawLogoLayer(L.bg1, mosaic, o.glint);
     drawBusts(L.obj, f);
-    if (!o.still) drawSplash(L.obj, sT);
+    drawSplash(L.obj, sT);
     if (sT >= 40) GS.banner(L.hud, 'GUN SPLASH', 48, 92, { set: 'H0' });
     // catch: H1 on the dusk sky + skyline is low-contrast, so it gets a full 1px ink outline (as on result p1)
     if (sT >= 48) GS.text16(L.hud, '3VS3 水たまりの こうぼう', 32, 112, { set: 'H1', style: 'outline' });
@@ -374,11 +374,11 @@
   // =====================================================================
   // boot (company logo) and opening (perspective flyover: the map drawn as a tilted floor, row by row)
   // =====================================================================
-  function drawBoot(L, t, still) {
+  function drawBoot(L, t) {
     let y = 72;
-    if (!still && !reduced() && t < 60) { const p = clamp((t - 30) / 30, 0, 1); y = 24 + R(48 * p * p); }
+    if (!reduced() && t < 60) { const p = clamp((t - 30) / 30, 0, 1); y = 24 + R(48 * p * p); }
     GS.spr(L.obj, 'drop16', 120, y, { pal: 'water' });
-    if (!still && !reduced() && t >= 60 && t < 108) {
+    if (!reduced() && t >= 60 && t < 108) {
       for (let r = 0; r < 2; r++) {
         const p = (t - 60 - r * 10) / 38; if (p < 0 || p > 1) continue;
         const rx = 6 + R(20 * p);
@@ -718,7 +718,7 @@
     });
   }
   function drawOption(L, m, t, f) {   // f: the background wave phase (the still passes 0)
-    drawPattern(L, false, f);
+    GS.menuGround(L, f);
     GS.banner(L.hud, 'OPTION', 80, 16, { set: 'H0' });
     GS.win(L.hud, 8, 40, 240, 160);
     m.draw(L.hud, t);
@@ -736,25 +736,6 @@
   // =====================================================================
   // stage select
   // =====================================================================
-  let patternCv = null;
-  function pattern() {
-    if (patternCv) return patternCv;
-    patternCv = GS.makeCanvas(256, 224); const c = patternCv.getContext('2d');
-    for (let x = 0; x < 256; x += 16) for (let y = 0; y < 224; y += 2) GS.px(c, x, y, 'frameLo');
-    for (let y = 0; y < 224; y += 16) for (let x = 0; x < 256; x += 2) GS.px(c, x, y, 'frameLo');
-    for (let y0 = 8; y0 < 224; y0 += 32) {
-      for (let x = 0; x < 256; x++) GS.px(c, x, y0 + R(2 * Math.sin((x / 32) * Math.PI * 2)), 'blueDk');
-    }
-    return patternCv;
-  }
-  // background: band (bg1) + grid / wave lines (bg2, flowing with fx.wave 1 line every 4f)
-  function drawPattern(L, hole, f) {
-    GS.rect(L.bg1, 0, 0, 256, 224, 'band');
-    L.bg2.drawImage(pattern(), 0, 0);
-    if (hole) L.bg2.clearRect(14, 34, 124, 76);
-    // 動きをへらす: the full-screen wobble is off (the grid and lines then stand still)
-    GS.fx.wave = reduced() ? null : { y0: 0, y1: 223, amp: 1, period: 32, phase: F(f / 4) };
-  }
   const MAP = { x: 16, y: 36, w: 120, h: 72, s: 1 / 10 };
   function ring(c, x, y, w, h, tok) { GS.rect(c, x, y, w, 1, tok); GS.rect(c, x, y + h - 1, w, 1, tok); GS.rect(c, x, y, 1, h, tok); GS.rect(c, x + w - 1, y, 1, h, tok); }
   // rule line (y180): the capture goal comes from game.mjs CONFIG (GS.RULES)
@@ -834,7 +815,7 @@
   function drawStage(L, n, f, mosaic, locked, unveil = -1) {
     const st = stageAt(n); if (!st) return;
     const secret = locked && st.special, unveiling = unveil >= 0 && unveil < UNVEIL.hold + UNVEIL.fade, hide = secret || unveiling;
-    drawPattern(L, true, f);
+    GS.menuGround(L, f); L.bg2.clearRect(14, 34, 124, 76);   // a hole in bg2 for the map on bg1 (the frame: x14..137 y34..109)
     if (secret) drawStatic(L.bg1, MAP.x, MAP.y, f, 0);
     else {
       if (locked) L.bg1.drawImage(greyMap(st), MAP.x, MAP.y);
@@ -891,7 +872,6 @@
     GS.sfx('start');
     if (GS.bgm) GS.bgm.stop(40);   // the stage select music fades with the iris (32f) and the black (8f)
     after(GS.transition('irisClose', { x: 76, y: 72, r0: 160, frames: 32 }), () => { S.sortie.black = 0; GS.fx.bright = 0; });
-    S.stageId = st.id;
   }
   // after the iris (32f) and 8 black frames. Live: the real match (GS.app.startRound enters play/countdown with
   // params.live); mock: the scripted countdown.
@@ -899,8 +879,7 @@
     if (S.sortie) S.sortie.done = true;
     const st = stageAt(S.n); if (!st) return;
     if (live()) { GS.app.startRound(st.id); return; }
-    GS.state.stage = st.id; GS.state.stageNo = st.no;
-    GS.go('play', 'countdown', { stage: st.id, stageNo: st.no, from: 'title' });
+    GS.go('play', 'countdown');
   }
   // the stage the menu's ゲームスタート opens: GS.app.stageToShow() (live: the stage a win just opened, else the
   // selected one) or the last one shown (mock)
@@ -916,17 +895,9 @@
     if (live() && st) GS.app.selectedStage = st.id;
   }
 
-  // option actions. Each value change is announced (aria-live, no subtitle): through the menu's own
-  // announcement when core provides it (m.announce reads item.say), otherwise directly.
-  function sayOpt(id) {
-    const m = S.st === 'option' ? S.m : null;
-    if (m) {
-      syncOptLabels(m);
-      if (typeof m.announce === 'function' && m.items[m.index] && m.items[m.index].id === id) { m.announce(); return; }
-    }
-    const row = OPT_ROWS.find(r => r.id === id); if (!row) return;
-    GS.shell.say(row.label + ' ' + optValue(id) + (id === 'test' && testName(testIdx) ? ' ' + testName(testIdx) : ''), { sub: false });
-  }
+  // option actions. Each value change is announced (aria-live, no subtitle) by the menu itself: the changed row is
+  // always the selected one (the id comes from m.update or from the selected row), and m.announce reads its
+  // item.say.
   function changeOpt(id, d, quiet) {
     switch (id) {
       case 'sound':
@@ -938,7 +909,7 @@
       case 'test': testIdx = (testIdx + d + testCount()) % testCount(); GS.sfx('cursor'); break;
       default: return;
     }
-    if (!quiet) sayOpt(id);
+    if (!quiet) { syncOptLabels(S.m); S.m.announce(); }
   }
   // stage select: announce the selected stage (on entry and on every switch)
   function sayStage(n) {
@@ -963,9 +934,6 @@
     },
     LOGO_BOX,
     logoCanvas,
-    // draws the whole logo with the logo box top-left at (x,y) (ROM position = 32,24). opts.glint 0..1
-    drawLogo(ctx, x, y, opts) { drawLogoAt(ctx, x == null ? LOGO_BOX.x : x, y == null ? LOGO_BOX.y : y, opts); },
-    PUSH: { pc: PUSH_PC, touch: PUSH_TOUCH },
 
     enter(st, params) {
       epoch++;
@@ -1070,7 +1038,6 @@
             const d = input.hit(OPT_X.left - 6, r.y, 22, 16) === 'tap' ? -1 : input.hit(OPT_X.right - 8, r.y, 32, 16) === 'tap' ? 1 : 0;
             if (d) { // change first, then select: one announcement with the new value
               changeOpt(r.id, d, true); syncOptLabels(m); m.setIndex(optIndex(m, r.id));
-              if (typeof m.announce !== 'function') sayOpt(r.id);
               return;
             }
           }
@@ -1130,7 +1097,7 @@
     draw(L, t) {
       const f = GS.state.frame;
       switch (S.st) {
-        case 'boot': drawBoot(L, t, false); return;
+        case 'boot': drawBoot(L, t); return;
         case 'opening': drawOpening(L, t); return;
         case 'title': {
           const sT = sceneT(t);
@@ -1153,10 +1120,10 @@
     // representative frames (no animation) for the manual / launcher
     still(st, L) {
       switch (st) {
-        case 'boot': drawBoot(L, 120, true); return;
+        case 'boot': drawBoot(L, 120); return;   // past the drop (t < 60) and its ripples (t < 108)
         case 'opening': drawOpening(L, OP.len - 30); return; // caption 4: the camera has stopped, the zone in the middle
-        case 'title': drawTitleScene(L, 9999, 0, { push: true, still: true }); return;
-        case 'menu': drawTitleScene(L, 9999, 0, { push: false, still: true }); drawMenuWin(L, newMenu(0), 0, 1); return;
+        case 'title': drawTitleScene(L, 9999, 0, { push: true }); return;
+        case 'menu': drawTitleScene(L, 9999, 0, { push: false }); drawMenuWin(L, newMenu(0), 0, 1); return;
         case 'option': { // default values of the sound test (BGM 01 and its name), whatever the live screen shows
           const keep = testIdx; testIdx = 0;
           try { drawOption(L, newOptMenu(0), 0, 0); } finally { testIdx = keep; }
@@ -1184,20 +1151,6 @@
         default: return { pc: '←→：ステージ ／ Enter：しゅつげき ／ Esc：もどる', touch: '◀ ▶ で えらんで しゅつげき!' };
       }
     },
-
-    // ROM coordinates for the manual's leader lines
-    anchors: (function () {
-      const stage = { heading: [128, 16], preview: [76, 72], blueStart: [20, 72], orangeStart: [131, 72], number: [144, 40], name: [144, 56],
-        level: [144, 92], cpu: [144, 104], stars: [192, 104], desc: [128, 146], rule: [128, 188], page: [128, 204], prev: [100, 204], next: [156, 204] };
-      return {
-        boot: { drop: [128, 80], company: [128, 104], presents: [128, 120] },
-        opening: { horizon: [128, 72], floor: [128, 160], caption: [128, 192] },
-        title: { logo: [128, 68], logoKana: [68, 36], subtitle: [128, 100], catch: [128, 120], push: [128, 156], credit: [128, 196], blue: [32, 160], orange: [224, 160] },
-        menu: { window: [132, 160], cursor: [68, 144], start: [80, 144], manual: [80, 160], option: [80, 176], logo: [128, 68] },
-        option: { heading: [128, 24], window: [128, 120], sound: [32, 56], bgm: [32, 76], stereo: [32, 96], warn: [32, 116], test: [32, 136], testName: [192, 156], back: [32, 180], value: [192, 52], left: [156, 52], right: [228, 52] },
-        stage1: stage, stage2: stage, stage3: stage, stage4: stage, stage5: stage,
-      };
-    })(),
   };
   def._debug = () => ({ st: S.st, t: S.t, busy: S.busy, fading: S.fading, sortie: S.sortie, n: S.n, lastStage, glintClock, epoch,
     live: live(), selectedStage: GS.app ? GS.app.selectedStage : null });

@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, ZONE } from '../src/game.mjs';
+import { ZONE } from '../src/game.mjs';
+import { quietGame } from './helpers.mjs';
 
 // Bots stand still; actor 0 waits at (300, 360), west of the zone.
 function fixture() {
-  const g = new Game();
-  g.botControl = a => ({ x: 0, y: 0, aim: 0, shoot: false });
+  const g = quietGame(1);
   Object.assign(g.actors[0], { x: 300, y: 360 });
-  g.start();
   return g;
 }
 // Actor 0 fires once to the right with its timers cleared; returns the newest bullet.

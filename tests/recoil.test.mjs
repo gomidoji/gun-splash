@@ -1,22 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, CONFIG, WEAPONS, ZONE } from '../src/game.mjs';
-import { near, fire } from './helpers.mjs';
+import { CONFIG, WEAPONS, ZONE } from '../src/game.mjs';
+import { near, fire, quietGame, ticks } from './helpers.mjs';
 
 const dt = 1 / 60;
 // Actor 0 at (100, 100) with a full tank and the long barrel selected; bots stand still.
 function setup() {
-  const g = new Game(4);
-  g.botControl = a => ({ x: 0, y: 0, aim: 0, shoot: false });
-  const a = g.actors[0];
+  const g = quietGame(4), a = g.actors[0];
   Object.assign(a, { x: 100, y: 100, water: 100 });
-  g.start();
   g.selectWeapon(a, 'long');
   return { g, a };
-}
-// n updates (ticks, not seconds) with the same input.
-function advanceTicks(g, n, input = {}) {
-  for (let i = 0; i < n; i++) g.update(dt, input);
 }
 
 test('new weapon balance: normal six, long forty-five and boosted long ninety', () => {
@@ -29,7 +22,7 @@ test('new weapon balance: normal six, long forty-five and boosted long ninety', 
     Object.assign(g.actors[3], { x: 1100, y: 100 });
     if (boost) Object.assign(g.actors[1], ZONE);
     fire(g, { shoot: true, aim: 0 });
-    advanceTicks(g, 110);
+    ticks(g, 110);
     assert.equal(g.actors[3].hp, boost ? 10 : 55);
   }
 });
@@ -55,7 +48,7 @@ test('recoil halves movement, uses strongest slowdown, and recovers at five seco
   const { g, a } = setup();
   fire(g);
   const start = a.x;
-  advanceTicks(g, 60, { x: 1 });
+  ticks(g, 60, { x: 1 });
   near(a.x - start, CONFIG.speed * .5);
   const p = g.puddles[2];
   p.water = p.capacity;
@@ -64,7 +57,7 @@ test('recoil halves movement, uses strongest slowdown, and recovers at five seco
   g.update(dt, { x: 1 });
   near(a.x - x, CONFIG.speed * .5 * dt);
   near(a.slowFactor, .5);
-  advanceTicks(g, 239);
+  ticks(g, 239);
   Object.assign(a, { x: 100, y: 100 });
   g.update(dt, { x: 1 });
   near(a.x - 100, CONFIG.speed * dt);
@@ -74,7 +67,7 @@ test('weak fallback does not trigger heavy recoil; pause and reset handle recoil
   a.water = 0;
   fire(g);
   assert.equal(a.recoil, 0);
-  advanceTicks(g, 36);
+  ticks(g, 36);
   a.water = 100;
   fire(g);
   assert.equal(a.recoil, 5);
@@ -93,7 +86,7 @@ test('incoming hits and refilling do not extend or clear the recoil lock', () =>
   g.update(dt);
   near(a.recoil, 5 - dt);
   assert.ok(a.fireLock > 0);
-  advanceTicks(g, 60);
+  ticks(g, 60);
   assert.equal(a.water, 100);
   assert.ok(a.recoil > 3.9 && a.recoil < 4);
 });

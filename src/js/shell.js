@@ -32,7 +32,7 @@
     reducedPref: 'auto', subtitles: false, layoutOverride: 'auto', lastManual: 'p1' }, {
     display: ['dot', '43', 'crt'], scaleMode: ['auto', 'int', 'fill'], wallpaper: ['water', 'desk', 'none'],
     reducedPref: ['auto', 'on', 'off'], layoutOverride: ['auto', 'pc', 'portrait', 'landscape'],
-    lastManual: /^[a-z][a-z0-9]{0,15}$/,   // a manual page id (p1, cover1, ...); manual.js checks it against its pages
+    lastManual: GS.MANUAL_PAGE,   // a manual page id (js/store.js)
   });
   const savePrefs = () => GS.savePrefs(PREF_KEY, prefs);
 
@@ -45,7 +45,7 @@
   let legend = { pc: '', touch: '' };
   let curId = null, curState = null;
   let lastLayout = null;
-  let devBox = null; // device-pixel size of the viewport from ResizeObserver
+  let devBox = null; // device-pixel width of the viewport from ResizeObserver
   let shellReady = false;
   let lastDpr = window.devicePixelRatio || 1;
   let legendFitH = 40, launcherDrawn = false;
@@ -54,9 +54,9 @@
   // MOCK panel's 動きをへらす is a session-only override (never saved), so testing it cannot silently
   // replace the OS prefers-reduced-motion for later visits. null = follow the settings value.
   let mockReduced = null;
+  const prefReduced = () => (prefs.reducedPref === 'on' ? true : prefs.reducedPref === 'off' ? false : mqReduce.matches);   // what the settings say
   function applyReduced() {
-    GS.state.reduced = mockReduced != null ? mockReduced
-      : prefs.reducedPref === 'on' ? true : prefs.reducedPref === 'off' ? false : mqReduce.matches;
+    GS.state.reduced = mockReduced != null ? mockReduced : prefReduced();
     body.classList.toggle('reduced', GS.state.reduced);
     postManualPrefs();
   }
@@ -242,8 +242,6 @@
     return b;
   }
   function pressBtn(name) { return () => GS.input.press(name); }
-  // an ON / OFF setting: '1' from a settings button (data-v), true from code
-  function asBool(v) { return v === '1' || v === true; }
   const safeCall = (fn, fb) => { try { return fn(); } catch (e) { console.error('[shell]', e); return fb; } };
 
   // ------------------------------------------------------------------ deck / rails
@@ -410,12 +408,6 @@
     if (deckSpec.type !== 'play') releasePad();
     renderDeck();
   };
-  function setLegend(lg) {
-    legend = Object.assign({ pc: '', touch: '' }, lg || {});
-    renderLegend();
-    $$('.deck-hint').forEach(h => { h.textContent = legend.touch || ''; });
-    if (legend.touch && !$('.deck-hint') && GS.state.layout !== 'pc') renderDeck();
-  }
   let subTimer = 0, liveTimer = 0, livePending = '';
   // opts: tone ('std'|'blue'|'orange'|'danger'), ms (subtitle time), sub:false = screen reader only (menu cursor)
   GS.shell.say = function (text, opts) {
@@ -451,7 +443,7 @@
   // {gs: 'manual-prefs', reduced}: after the manual loads and whenever the value changes (applyReduced).
   function postManualPrefs() {
     if (!manualFrame.getAttribute('src') || !manualFrame.contentWindow) return;
-    try { manualFrame.contentWindow.postMessage({ gs: 'manual-prefs', reduced: !!GS.state.reduced }, '*'); } catch (e) { /* ignore */ }
+    GS.postOwn(manualFrame.contentWindow, { gs: 'manual-prefs', reduced: !!GS.state.reduced });
   }
   manualFrame.addEventListener('load', () => {
     if (!manualFrame.getAttribute('src')) return;
@@ -513,10 +505,12 @@
     return embeddedManual;
   }
   GS.shell.openManual = function (page) {
-    page = page || prefs.lastManual || 'p1';
+    page = GS.manualPage(page || prefs.lastManual) || 'p1';
+    // the single file carries its manual inside: when that cannot be built, no file next to it is opened in its place
+    const embedded = embeddedManualURL();
+    if (!embedded && document.getElementById('gs-embed')) { GS.shell.toast('取扱説明書を ひらけませんでした'); return; }
     prefs.lastManual = page; savePrefs();
     if (!GS.state.manualOpen) manualReturn = focusTrigger();
-    const embedded = embeddedManualURL();
     const url = (embedded || 'manual.html?embed=1') + '#' + page;
     if (!manualFrame.getAttribute('src')) { manualLayer.classList.add('loading'); manualFrame.src = url; }
     else {
@@ -557,9 +551,9 @@
   }
   window.addEventListener('message', e => {
     const d = e.data;
-    if (!d || typeof d !== 'object' || e.source !== manualFrame.contentWindow) return;
+    if (!d || typeof d !== 'object' || !GS.isOwnMessage(e, manualFrame.contentWindow)) return;
     if (d.gs === 'manual-close') closeManual();
-    else if (d.gs === 'manual-page' && typeof d.page === 'string') { prefs.lastManual = d.page; savePrefs(); }
+    else if (d.gs === 'manual-page' && GS.manualPage(d.page)) { prefs.lastManual = d.page; savePrefs(); }
   });
   GS.shell.refresh = function () {
     prefs.warnSound = !!GS.state.warnSound; prefs.stereo = GS.state.stereo !== false; prefs.bgm = GS.state.bgm !== false; savePrefs();
@@ -577,10 +571,12 @@
     curId = id; curState = st;
     const spec = (def.deck && safeCall(() => def.deck(st), null)) || { type: 'none' };
     GS.shell.setDeck(spec);
-    setLegend((def.legend && safeCall(() => def.legend(st), null)) || { pc: '', touch: '' });
+    legend = Object.assign({ pc: '', touch: '' }, (def.legend && safeCall(() => def.legend(st), null)) || {});
+    renderLegend();
     const label = (def.labels && def.labels[st]) || st || '';
     rom.setAttribute('aria-label', 'ゲーム画面：' + (def.title || id) + (label ? ' ' + label : ''));
     syncTopbar(); markMock();
+    // phone layouts: the deck / rails once more, now with this screen's hint (legend.touch) and rail-top buttons (curId)
     if (GS.state.layout !== 'pc') renderDeck();
   };
 
@@ -605,16 +601,16 @@
       case 'scaleMode': prefs.scaleMode = v; break;
       case 'wallpaper': prefs.wallpaper = v; break;
       case 'sound': GS.audioInit(); GS.setSound(+v); break;
-      case 'warnSound': prefs.warnSound = asBool(v); break;
-      case 'bgm': prefs.bgm = asBool(v); break;   // applyPrefsToState below hands it to GS.state / js/bgm.js
+      case 'warnSound': prefs.warnSound = v === '1'; break;
+      case 'bgm': prefs.bgm = v === '1'; break;   // applyPrefsToState below hands it to GS.state / js/bgm.js
       case 'reducedPref': prefs.reducedPref = v; mockReduced = null; break;
-      case 'subtitles': prefs.subtitles = asBool(v); if (!prefs.subtitles) subEl.classList.remove('show'); break;
+      case 'subtitles': prefs.subtitles = v === '1'; if (!prefs.subtitles) subEl.classList.remove('show'); break;
       default: prefs[key] = v;
     }
-    savePrefs(); applyPrefsToState(); layout(); syncSettings(); syncMockTools(); syncTopbar();
+    savePrefs(); applyPrefsToState(); layout(); syncSettings(); syncMockTools();   // layout() also brings the top bar up to date
   }
   function syncSettings() {
-    const val = { display: prefs.display, scaleMode: prefs.scaleMode, wallpaper: prefs.wallpaper, sound: String(GS.state.sound),
+    const val = { display: prefs.display, scaleMode: prefs.scaleMode, wallpaper: prefs.wallpaper,
       bgm: GS.state.bgm !== false ? '1' : '0', warnSound: GS.state.warnSound ? '1' : '0', reducedPref: prefs.reducedPref, subtitles: prefs.subtitles ? '1' : '0' };
     $$('#settings .seg').forEach(seg => {
       const k = seg.dataset.key;
@@ -694,8 +690,7 @@
   $('[data-mock="grid"]').addEventListener('change', e => { GS.state.grid = e.target.checked; GS.dirty = true; GS.render(); });
   $('[data-mock="reduced"]').addEventListener('change', e => {
     // session only: matches the OS / settings value -> drop the override
-    const base = prefs.reducedPref === 'on' ? true : prefs.reducedPref === 'off' ? false : mqReduce.matches;
-    mockReduced = e.target.checked === base ? null : e.target.checked;
+    mockReduced = e.target.checked === prefReduced() ? null : e.target.checked;
     applyReduced(); GS.dirty = true; syncMockTools();
   });
   $('[data-mock="layout"]').addEventListener('change', e => { prefs.layoutOverride = e.target.value; savePrefs(); layout(); renderDeck(); });
@@ -786,7 +781,7 @@
     const ro = new ResizeObserver(entries => {
       const en = entries[0];
       const box = en.devicePixelContentBoxSize && en.devicePixelContentBoxSize[0];
-      devBox = box ? { w: box.inlineSize, h: box.blockSize } : null; // Safari: falls back to innerWidth/Height
+      devBox = box ? { w: box.inlineSize } : null; // null (Safari): layout() uses devicePixelRatio
       layout();
     });
     try { ro.observe(document.documentElement, { box: 'device-pixel-content-box' }); } catch (e) { ro.observe(document.documentElement); }

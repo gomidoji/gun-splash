@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, CONFIG, OBSTACLES, ZONE, puddleRadius, puddleOutline, insidePuddle } from '../src/game.mjs';
-import { quietGame, advance, accountedWater } from './helpers.mjs';
-
-// This file's own tolerance (1e-5) and message, not the shared near() from helpers.mjs.
-function near(a, b, epsilon = 1e-5) { assert.ok(Math.abs(a - b) < epsilon, `${a} should equal ${b}`); }
+import { near, quietGame, soloBot, drain, advance, accountedWater, conserved } from './helpers.mjs';
 
 test('one human and five bots start with the agreed finite resources', () => {
   const g = new Game();
@@ -32,7 +29,7 @@ test('firing drains 25 per second but refills only 5 per second', () => {
   Object.assign(a, { x: p.x, y: p.y, water: 50 });
   advance(g, 1, { shoot: true, aim: Math.PI / 2 });
   assert.equal(a.stats.shots, 5); near(a.water, 30); near(p.water, 65);
-  near(accountedWater(g), g.initialTotalWater);
+  conserved(g);
 });
 test('the last drops are shared without overdraw or actor-order bias', () => {
   const g = quietGame(), p = g.puddles[0];
@@ -73,7 +70,7 @@ test('a defeated actor loses remaining water and never respawns', () => {
   assert.equal(g.discardedWater, 50); assert.equal(g.actors[0].stats.kills, 1);
   assert.equal(g.combatEvents.filter(e => e.killed).length, 1);
   assert.equal(g.combatEvents[0].targetName, 'カイ');
-  near(accountedWater(g), g.initialTotalWater);
+  conserved(g);
 });
 test('capture is cumulative, contested capture pauses, and 30 seconds wins', () => {
   const g = quietGame(); Object.assign(g.actors[0], { x: ZONE.x, y: ZONE.y });
@@ -97,7 +94,7 @@ test('elimination resolves the round and reset restores all resources', () => {
   assert.equal(g.remainingWater(), 900); assert.deepEqual(g.scores, [0, 0]); assert.equal(g.bullets.length, 0);
 });
 test('empty water starts one fixed finale even with flying bullets and continuous weak fire', () => {
-  const g = quietGame(); for (const p of [...g.puddles, ...g.taps]) p.water = 0; for (const a of g.actors) a.water = 2;
+  const g = quietGame(); drain(g, 2);
   g.scores = [3, 1];
   g.bullets.push({ id: 99, owner: 0, team: 0, x: 400, y: 100, vx: 100, vy: 0, life: .1, damage: 10, weak: false });
   g.update(1 / 60); assert.equal(g.state, 'playing');
@@ -159,7 +156,7 @@ test('weak firing still slows refill, so releasing fire restores supply faster',
 });
 
 test('remaining sources and any living water-loaded actor postpone the finale', () => {
-  const g = quietGame(); for (const p of [...g.puddles, ...g.taps]) p.water = 0; for (const a of g.actors) a.water = 0;
+  const g = quietGame(); drain(g);
   g.actors[1].water = 5; g.update(1 / 60); assert.equal(g.finaleEndsAt, null);
   g.actors[1].water = 0; g.puddles[0].water = .005; g.update(1 / 60); assert.equal(g.finaleEndsAt, null);
   g.puddles[0].water = 0; g.actors[1].alive = false; g.actors[1].water = 50;
@@ -167,12 +164,12 @@ test('remaining sources and any living water-loaded actor postpone the finale', 
 });
 
 test('capture, last normal projectile and weak knockout can still win the finale early', () => {
-  const capture = quietGame(); for (const p of [...capture.puddles, ...capture.taps]) p.water = 0; for (const a of capture.actors) a.water = 0;
+  const capture = quietGame(); drain(capture);
   Object.assign(capture.actors[0], { x: ZONE.x, y: ZONE.y }); capture.scores[0] = 29.9;
   capture.update(1 / 60); assert.ok(capture.finaleEndsAt !== null); advance(capture, .2);
   assert.equal(capture.winner, 0); assert.equal(capture.reason, '陣地を30秒確保');
   for (const [water, hp] of [[5, 6], [0, 4]]) {
-    const g = quietGame(); for (const p of [...g.puddles, ...g.taps]) p.water = 0; for (const a of g.actors) a.water = 0;
+    const g = quietGame(); drain(g);
     Object.assign(g.actors[0], { x: 300, y: 360, water }); Object.assign(g.actors[3], { x: 400, y: 360, hp });
     g.actors[4].alive = g.actors[5].alive = false;
     g.update(1 / 60, { shoot: true, aim: 0 }); assert.ok(g.finaleEndsAt !== null);
@@ -183,7 +180,7 @@ test('capture, last normal projectile and weak knockout can still win the finale
 
 test('the finale allows a draw and never extends the 90-second match limit', () => {
   for (const start of [0, 85]) {
-    const g = quietGame(); for (const p of [...g.puddles, ...g.taps]) p.water = 0; for (const a of g.actors) a.water = 0;
+    const g = quietGame(); drain(g);
     g.time = start; g.update(1 / 60);
     near(g.finaleEndsAt, Math.min(90, g.time + 15)); advance(g, 15.1);
     assert.equal(g.state, 'ended'); assert.equal(g.winner, null); assert.ok(g.time <= 90);
@@ -193,7 +190,7 @@ test('the finale allows a draw and never extends the 90-second match limit', () 
 
 test('dry bots fire weak shots and head for the objective instead of empty sources', () => {
   const g = new Game(2), bot = g.actors[3];
-  for (const p of [...g.puddles, ...g.taps]) p.water = 0; for (const a of g.actors) a.water = 0;
+  drain(g);
   Object.assign(bot, { x: 690, y: 360 }); Object.assign(g.actors[0], { x: 580, y: 360 });
   bot.ai.refill = true; bot.ai.goal = g.puddles[1]; bot.ai.think = 1;
   g.finaleEndsAt = 15;
@@ -203,8 +200,7 @@ test('dry bots fire weak shots and head for the objective instead of empty sourc
 });
 test('a bot touching cover can navigate away from the corner', () => {
   const g = new Game(2), bot = g.actors[1];
-  const originalControl = g.botControl.bind(g);
-  g.botControl = (a, dt) => a.id === bot.id ? { ...originalControl(a, dt), shoot: false } : { x: 0, y: 0, aim: 0, shoot: false };
+  soloBot(g, bot, c => ({ ...c, shoot: false }));
   Object.assign(bot, { x: 552, y: 466, water: 100 }); bot.ai.refill = false;
   g.start(); advance(g, 3);
   assert.ok(Math.hypot(bot.x - ZONE.x, bot.y - ZONE.y) < ZONE.r, 'bot must leave cover and reach the objective');
@@ -254,7 +250,7 @@ test('seeded full matches finish, conserve water, and keep bots out of cover', (
     for (let tick = 0; tick < 5500 && g.state === 'playing'; tick++) {
       g.update(1 / 60);
       if (tick % 60 === 0) {
-        near(accountedWater(g), g.initialTotalWater);
+        conserved(g);
         for (const a of g.actors) {
           assert.ok(a.water >= -1e-7 && a.water <= CONFIG.capacity + 1e-7);
           assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y));

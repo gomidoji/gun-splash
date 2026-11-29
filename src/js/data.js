@@ -61,8 +61,8 @@
   // ---- pool names from coordinates (seen from the zone centre) ------------
   // p.dir is shown as p.dir + 'の 水たまりが 枯れた' (play.js; J16, <= 224 px: a 3-glyph name gives 208 px).
   // Each stage has 4 pools; by default the 4 compass names are assigned by the permutation that best matches
-  // the actual direction (sum of cosines). The game.mjs pool order / label is NOT used (placePools keeps the PUDDLES
-  // labels, so "home-blue" is called 西の水たまり wherever a stage puts it).
+  // the actual direction (sum of cosines). The game.mjs pool order / ids are NOT used (placePools keeps the PUDDLES
+  // ids wherever a stage puts a pool, so "north" need not lie in the north).
   // That only works while every pool has its own nearest compass direction. When two pools lie in the same
   // direction, the permutation has to give one of them a wrong name, so such a stage carries its own names in
   // ROM_TEXT[id].poolNames (game.mjs pool id -> name, kana + the 44 kanji). Without them it warns.
@@ -95,7 +95,7 @@
     }
   }
 
-  // fresh objects (core caches the outline on the pool object as p._pts; game.mjs objects stay untouched)
+  // fresh objects (game.mjs caches the outline per pool object, in a WeakMap; its own objects stay untouched)
   function pool(src, initial) {
     return { id: src.id, x: src.x, y: src.y, rx: src.rx, ry: src.ry, angle: src.angle, phase: src.phase,
       capacity: src.capacity, initial, slow: src.slow };
@@ -169,9 +169,9 @@
     });
     if (list.length !== 5) dbg('count', 'game.mjs has', list.length, 'stages; the ROM has stage1..stage5');
 
-    // captureGoal: title.js (the rule line), radius: core.js (the live shoreline). Other rule values are read from
-    // GS.app.rules (game.mjs) directly.
-    GS.RULES = Object.freeze({ captureGoal: CONFIG.captureGoal, radius: CONFIG.radius });
+    // captureGoal: title.js (the rule line), radius: core.js (the live shoreline), puddleShape: core.js (the puddle
+    // images). Other rule values are read from GS.app.rules (game.mjs) directly.
+    GS.RULES = Object.freeze({ captureGoal: CONFIG.captureGoal, radius: CONFIG.radius, puddleShape: rules.puddleShape });
     GS.ZONE = Object.freeze({ x: ZONE.x, y: ZONE.y, r: ZONE.r });
 
     const A = probes[list[0].id].actors;
@@ -232,24 +232,10 @@
   GS.MOCK = GS.MOCK || {};
   GS.MOCK.play = {
     normal,
-    countdown: { lines: ['STAGE 1 はじまりの中庭', '陣地を 30秒 確保するか', 'あいてを ぜんめつで かち!'] },
     lowhp: { self: { hp: 6 } },
     finale: { time: 12, waters: { 0: 4, 1: 3, 2: 0, 3: 2, 5: 1 } },   // waters: actor id -> tank water
-    spectate: { follow: 1, label: 'WATCH AO' },                        // follow: actor id the camera and HUD show
-    pause: { frame: 60, stageLine: '1 はじまりの中庭' },                // frame: the normal scene is pre-rolled to it
-    end: {
-      'end-final': { banner: 'FINAL SPLASH!', set: 'H3', x: 24, sub: 'あいてを ぜんめつ!' },
-      'end-set': { banner: 'GAME SET!', set: 'H0', x: 56, sub: '陣地を 30秒 確保!' },
-      'end-timeup': { banner: 'TIME UP!', set: 'H0', x: 64, sub: '確保タイムで しょうぶ' },
-      'end-draw': { banner: 'DRAW GAME', set: 'H0', x: 56, sub: '確保タイム どうてん', drop: true },
-    },
-    demo: { tips: ['水たまりで 水を ほきゅう!', '陣地を とると こうげき×2!', 'ぜんめつ させても かち!', '陣地を 30秒 とれば かち!'] },
-    // the messages of the mock scenes (the live match has its own list in play.js)
-    messages: {
-      start: '中央の 陣地を とれ!', blueCapture: 'ブルーが 陣地を 確保!', contest: '陣地を とりあい中!',
-      selfDown: 'やられた… なかまを おうえん', dry: '北の 水たまりが 枯れた', hp6: '通常弾 1発で ダウン!',
-      blue25: 'ブルー あと5秒で かち!', finale: '水が つきた! のこり15秒',
-    },
+    spectate: { follow: 1 },                                           // follow: actor id the camera and HUD show
+    pause: { frame: 60 },                                              // frame: the normal scene is pre-rolled to it
   };
 
   // =====================================================================

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, ZONE, distance } from '../src/game.mjs';
+import { soloBot } from './helpers.mjs';
 
 const dt = 1 / 60;
 
@@ -118,8 +119,7 @@ test('low-health bot navigates away from a faucet toward safe water or cover', (
   a.ai.lastHp = 20;
   Object.assign(g.actors[3], { x: t.x + 130, y: t.y });
   const start = { x: a.x, y: a.y };
-  const original = g.botControl.bind(g);
-  g.botControl = (b, d) => b.id === a.id ? original(b, d) : { x: 0, y: 0, aim: 0, shoot: false };
+  soloBot(g, a);
   for (let i = 0; i < 120; i++) g.update(dt);
   assert.ok(distance(a, start) > 40);
   assert.equal(t.water, 100);

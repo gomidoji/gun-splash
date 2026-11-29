@@ -1,0 +1,43 @@
+# Runs the tests and the single-file build on every push to main and on every pull request.
+# pull_request (never pull_request_target): a pull request from a fork runs with a read-only token and no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# a newer push to the same pull request cancels the run that is still going. A push to main gets a group of its own
+# (its commit), so no run on main is cancelled: every commit on main keeps its result and its SHA-256
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false   # there are no dependencies to cache
+
+      - name: Test
+        run: npm test
+
+      - name: Build play.html
+        run: npm run build
+
+      - name: Show the SHA-256 of play.html
+        run: sha256sum play.html

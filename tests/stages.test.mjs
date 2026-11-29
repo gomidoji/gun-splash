@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   Game, STAGES, AI_LEVELS, CONFIG, ZONE, distance, longRayEnd, insidePuddle, puddleOutline, segmentRect,
 } from '../src/game.mjs';
-import { accountedWater, floodFill } from './helpers.mjs';
+import { conserved, floodFill } from './helpers.mjs';
 
 for (const stage of STAGES) {
   test(`${stage.id}: symmetric geometry and connected supply / objective routes`, () => {
@@ -64,8 +64,7 @@ for (const stage of STAGES) {
         }
       }
       assert.equal(g.state, 'ended');
-      const total = accountedWater(g);
-      assert.ok(Math.abs(total - g.initialTotalWater) < .001);
+      conserved(g);
       g.reset();
       assert.equal(g.stage.id, stage.id);
       assert.equal(g.time, 0);

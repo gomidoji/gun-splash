@@ -120,7 +120,7 @@ body.mv-panning #mv-stage { cursor: grabbing; }
 /* heading band (chapter spread, bleeds over the gutter) */
 .band { position: absolute; left: 0; top: 0; width: 340px; height: 56px; background: var(--spot); color: var(--paper); }
 .band h2 { position: absolute; top: 13px; font: 22px/30px "Dela Gothic One", "BIZ UDPGothic", sans-serif; letter-spacing: .02em; white-space: nowrap; }
-.band h2 .rt { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; color: var(--paper); }
+.band h2 .rt { font-weight: 700; color: var(--paper); }
 .band h2 small { font-size: 12px; margin-left: 6px; font-family: "Dela Gothic One", sans-serif; opacity: .95; }
 .L .band h2 { left: 74px; }
 .R .band h2 { right: 74px; }
@@ -161,12 +161,12 @@ body.mv-panning #mv-stage { cursor: grabbing; }
 .R .nombre { left: 295px; }
 
 /* simple headings */
-.h-simple { font: 18px/24px "Dela Gothic One", sans-serif; padding-bottom: 4px; border-bottom: 2px solid var(--spot); }
+.h-simple { font: 18px/24px "Dela Gothic One", sans-serif; border-bottom: 2px solid var(--spot); }
 .h-toc { font: 24px/30px "Dela Gothic One", sans-serif; }
 .h-toc .en { font: 700 11px/1 "BIZ UDPGothic", sans-serif; letter-spacing: .25em; color: var(--spot); margin-left: 8px; }
-.sub-h { font: 13px/18px "Dela Gothic One", sans-serif; margin-bottom: 3px; color: var(--ink); }
+.sub-h { font: 13px/18px "Dela Gothic One", sans-serif; color: var(--ink); }
 .sub-h.big { font-size: 15px; line-height: 20px; }
-.sub-h .rt { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; }
+.sub-h .rt { font-weight: 700; }
 .fs9 .sub-h { font-size: 11px; line-height: 16px; }
 
 /* boxes */
@@ -176,8 +176,8 @@ body.mv-panning #mv-stage { cursor: grabbing; }
 .box.tint2 { background: var(--ink10); }
 .box.warn { background: var(--c-warnbg); }
 .box.imp { border: 1.5px solid var(--c-red); background: var(--paper); }
-.box-h { font: 12px/17px "Dela Gothic One", sans-serif; margin-bottom: 2px; }
-.box-h .rt { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; }
+.box-h { font: 12px/17px "Dela Gothic One", sans-serif; }
+.box-h .rt { font-weight: 700; }
 .imp-h, .warn-h { display: block; font-weight: 700; color: var(--c-red); }
 .warn-h { color: var(--ink); }
 
@@ -191,7 +191,6 @@ body.mv-panning #mv-stage { cursor: grabbing; }
 
 /* screen photos: GS.still (256×224) resampled by manual.js into a canvas at the displayed device resolution, 4:3
    (L 272×204, M 160×120, S 96×72). Smooth like a printed photo; nearest-neighbour (.nn) only at 2x per ROM pixel or more. */
-.fig { margin: 0; }
 .fig canvas.shot { image-rendering: auto; border: 1px solid var(--ink); border-radius: 3px; background: #101828; }
 .page canvas.shot.nn, .phone canvas.ph-rom.nn { image-rendering: pixelated; }
 /* logo redrawn on a grid that matches the display scale (manual.js), so no further nearest-neighbour scaling */
@@ -255,7 +254,7 @@ body.mode-text .dodge { display: none; }
 
 /* ---------------------------------------------------------------- 表1 */
 .cover1 .cv-top { left: 0; top: 0; width: 340px; height: 40px; background: var(--ink); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 2; }
-.cv-code { color: var(--paper); font: 10px/1 ui-monospace, "Consolas", monospace; letter-spacing: .12em; }
+.cv-code { color: var(--paper); font: 10px/1 "BIZ UDPGothic", sans-serif; }
 .cv-label { background: var(--paper); color: var(--ink); width: 88px; height: 20px; display: grid; place-items: center; font: 700 11px/12px "BIZ UDPGothic", sans-serif; letter-spacing: .1em; }
 .cv-kv { left: 0; top: 40px; width: 340px; height: 408px; overflow: hidden;
   background: linear-gradient(to bottom, #182850 0%, #303860 20%, #505078 38%, #907090 52%, #D89890 61%, #F8C890 66%, #287880 66.2%, #185060 100%); }
@@ -267,10 +266,10 @@ body.mode-text .dodge { display: none; }
 .cv-logo-wrap { left: 20px; top: 56px; width: 300px; height: 108px; display: grid; place-items: center; z-index: 2; }
 .cv-logo { width: 300px; height: 108px; }
 .cv-logo-wrap .fallback { font: 34px/1.1 "Dela Gothic One", sans-serif; color: #F8E8A0; text-shadow: 2px 2px 0 #101828; text-align: center; }
-.cv-en { left: 0; top: 168px; width: 340px; text-align: center; color: #F8F8F0; font: 700 13px/16px "BIZ UDPGothic", sans-serif; letter-spacing: .5em; text-shadow: 1px 1px 0 #101828; z-index: 2; }
+.cv-en { left: 0; top: 168px; width: 340px; text-align: center; color: #F8F8F0; font: 700 13px/16px "BIZ UDPGothic", sans-serif; text-shadow: 1px 1px 0 #101828; z-index: 2; }
 .cv-sub { left: 0; top: 188px; width: 340px; text-align: center; color: #F8E8A0; font: 800 14px/22px "M PLUS Rounded 1c", sans-serif; text-shadow: 1px 1px 0 #101828; z-index: 2; }
 .cv-sub .rt { color: #F8F8F0; }
-.cv-foot { left: 0; top: 448px; width: 340px; height: 48px; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-size: 9px; letter-spacing: .08em; z-index: 2; }
+.cv-foot { left: 0; top: 448px; width: 340px; height: 48px; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-size: 9px; z-index: 2; }
 
 /* ---------------------------------------------------------------- 表2 / p1 */
 #cover2 .caution { padding: 8px 10px 4px; }
@@ -283,7 +282,7 @@ body.mode-text .dodge { display: none; }
 
 /* ---------------------------------------------------------------- p2 / p3 */
 .p2-scene { left: 0; top: 296px; width: 340px; height: 200px; }
-.team-lbl { font: 12px/16px "Dela Gothic One", sans-serif; padding: 1px 10px; border-radius: 9px; color: var(--paper); }
+.team-lbl { font: 12px/16px "Dela Gothic One", sans-serif; border-radius: 9px; color: var(--paper); }
 .team-lbl.blue { background: var(--c-blue); }
 .team-lbl.orange { background: var(--c-orange); }
 .team-lbl .rt { color: var(--ink); }
@@ -314,7 +313,6 @@ body.mode-text .dodge { display: none; }
 .kb .mouse .mb-w { position: absolute; left: 50%; top: 6px; width: 6px; height: 12px; margin-left: -3px; border-radius: 3px; background: var(--ink); }
 .tbl { border-collapse: collapse; }
 .tbl caption { text-align: left; font: 11px/16px "Dela Gothic One", sans-serif; margin-bottom: 2px; }
-.tbl caption .rt { font-family: "BIZ UDPGothic", sans-serif; }
 .tbl th, .tbl td { border: 1px solid var(--ink); padding: 0 3px; vertical-align: middle; text-align: left; font-weight: 400; }
 .tbl thead th { background: var(--ink); color: var(--paper); font-weight: 700; text-align: center; }
 .tbl thead th .rt { color: var(--paper); }
@@ -371,15 +369,14 @@ body.mode-text .dodge { display: none; }
 .nlist dd { display: inline; }
 .states > div { display: flex; gap: 4px; align-items: baseline; margin-bottom: 2px; }
 .states dt { flex: none; min-width: 40px; text-align: center; }
-.edges { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+.edges, .mk { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
 .edges li, .mk li { display: flex; gap: 4px; align-items: flex-start; }
 .edges canvas.ic { width: 16px; height: 16px; flex: none; margin-top: 0; }
-.mk { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
 .mk canvas { width: 28px; height: 28px; flex: none; background: #507068; border-radius: 3px; border: 1px solid var(--ink); }
 .mk li:last-child { grid-column: 1 / -1; }
 
 /* ---------------------------------------------------------------- p10 / p11 */
-.bign { display: flex; gap: 6px; margin: 0 0 3px; }
+.bign { display: flex; gap: 6px; }
 .bign li { flex: none; display: flex; align-items: center; gap: 5px; white-space: nowrap; font: 700 10px/16px "BIZ UDPGothic", sans-serif; background: var(--c-tipbg); border-radius: 8px; padding: 2px 8px 2px 4px; }
 .bign li i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--c-red); color: var(--paper); font: 14px/20px "Dela Gothic One", sans-serif; text-align: center; font-style: normal; }
 .mul th, .mul td { text-align: center; line-height: 13px; }
@@ -427,7 +424,7 @@ body.mode-text .dodge { display: none; }
 .card .wicon, .itm .iicon { width: 48px; height: 48px; flex: none; background: #182848; border-radius: 4px; }
 .c2 .card .wicon { background: var(--ink); }
 .card h3, .itm h3 { font: 11px/16px "Dela Gothic One", sans-serif; white-space: nowrap; }
-.card h3 .rt { font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; }
+.card h3 .rt { font-weight: 700; }
 .card .range { flex: none; height: 7px; border: 1px solid var(--ink); border-radius: 4px; background: var(--paper); overflow: hidden; }
 .card .range i { display: block; height: 100%; background: var(--spot); }
 .card .stats { font-size: 8.5px; line-height: 12.75px; }
@@ -435,7 +432,6 @@ body.mode-text .dodge { display: none; }
 .card .stats dt { flex: none; width: 20px; font-weight: 700; }
 .card .stats dd { flex: 1; }
 .card .say { font-size: 8px; line-height: 12px; margin-top: auto; }
-.cutnote { color: var(--ink); }
 
 /* ---------------------------------------------------------------- p16 stages */
 .stages { display: grid; grid-template-columns: 140px 140px; gap: 6px 12px; }
@@ -503,7 +499,7 @@ body:not(.sealed) .toc-secret .lock, .sealed .toc-secret .new { display: none; }
 @media (prefers-reduced-motion: reduce) { .nudge .seal-tab { animation: none; } }
 
 /* ---------------------------------------------------------------- p17 */
-.fl { float: left; margin: 0 8px 2px 0; }
+.fl { float: left; }
 .res-shots { display: flex; justify-content: space-between; margin-bottom: 3px; }
 .res-shots .fig { position: relative; }
 .res-shots figcaption { position: absolute; left: -5px; top: -5px; }
@@ -540,16 +536,15 @@ body:not(.sealed) .toc-secret .lock, .sealed .toc-secret .new { display: none; }
 .memo input:focus { background: rgba(48,144,168,.15); }
 
 /* ---------------------------------------------------------------- 表3 / 表4 */
-.h-staff { font: 22px/1 "Dela Gothic One", sans-serif; text-align: center; letter-spacing: .3em; }
+.h-staff { font: 22px/1 "BIZ UDPGothic", sans-serif; text-align: center; }
 .staff > div { text-align: center; margin-bottom: 18px; }
 .staff dt { font: 700 9px/14px "BIZ UDPGothic", sans-serif; letter-spacing: .2em; color: var(--spot); }
 .staff dd { font: 700 12px/18px "BIZ UDPGothic", sans-serif; letter-spacing: .08em; }
 .staff-drop { left: 162px; top: 96px; width: 16px; height: 16px; }
-.staff-c { text-align: center; font-size: 10px; line-height: 16px; }
-.staff-k { text-align: center; font-size: 10px; line-height: 16px; }
+.staff-c, .staff-k { text-align: center; font-size: 10px; line-height: 16px; }
 .cover4 { background: var(--ink); color: var(--paper); }
 .back-logo { left: 70px; top: 176px; width: 200px; height: 72px; }
-.back-code { left: 0; top: 270px; width: 340px; text-align: center; font: 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .2em; }
+.back-code { left: 0; top: 270px; width: 340px; text-align: center; font: 11px/1 "BIZ UDPGothic", sans-serif; }
 .back-c { left: 0; top: 400px; width: 340px; text-align: center; font-size: 9px; line-height: 14px; }
 .back-legal { left: 30px; top: 418px; width: 280px; text-align: center; font-size: 9px; line-height: 15px; }
 .cover4 .rt { color: var(--paper); }
@@ -577,9 +572,9 @@ body:not(.sealed) .toc-secret .lock, .sealed .toc-secret .new { display: none; }
 .extra { display: none; width: min(720px, calc(100vw - 32px)); margin: 0 auto; padding: 16px 0; color: var(--text); font-size: 15px; line-height: 1.8; }
 .extra.on { display: block; }
 .ex-inner { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 24px 20px; }
-.ex-kicker { margin: 0; color: var(--accent); font-size: 12px; letter-spacing: .1em; font-weight: 700; }
+.ex-kicker { color: var(--accent); font-size: 12px; letter-spacing: .1em; font-weight: 700; }
 .extra h2 { font-size: 20px; margin: 8px 0 12px; }
-.extra h2 + p, .extra p { margin: 0 0 14px; }
+.extra p { margin: 0 0 14px; }
 .ex-list { margin: 0 0 18px; }
 .ex-list > div { display: grid; grid-template-columns: 8.5em 1fr; gap: 4px 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .ex-list dt { font-weight: 700; color: var(--text); }
@@ -641,8 +636,8 @@ body.mode-text .page .badge::before { display: none; }
 body.mode-text .page .badge b::before { content: "第"; } body.mode-text .page .badge b::after { content: "章"; }
 body.mode-text .page .nombre, body.mode-text .deco, body.mode-text .deco-fig, body.mode-text .staple, body.mode-text svg.leaders, body.mode-text .num.pin, body.mode-text .cutnote, body.mode-text .mapcut:has(.map-half.r) { display: none !important; }
 body.mode-text .page > * + * { margin-top: 10px; }
-body.mode-text .catch { display: block; border-width: 2px; text-align: left; justify-content: flex-start; }
-body.mode-text .tag { display: inline-block; margin: 2px 4px 2px 0; }
+body.mode-text .catch { display: block; text-align: left; justify-content: flex-start; }
+body.mode-text .tag { margin: 2px 4px 2px 0; }
 body.mode-text .page:has(.deco-fig) .tag { display: none; }
 body.mode-text .mapcut { overflow: visible; }
 body.mode-text .map-half { position: static; width: min(100%, 480px); height: auto; aspect-ratio: 5 / 3; }
@@ -658,20 +653,15 @@ body.mode-text .cards, body.mode-text .items, body.mode-text .stages, body.mode-
 body.mode-text .mate { text-align: left; margin-bottom: 8px; }
 body.mode-text .mate .bust { margin: 0; }
 body.mode-text .rom { white-space: normal; padding: 0 8px; }
-body.mode-text .tbl { width: 100% !important; }
-body.mode-text .flow { height: auto; }
 body.mode-text .flow .fb, body.mode-text .flow .fa { position: static; display: inline-block; margin: 2px; transform: none; }
-body.mode-text .cover1, body.mode-text .cover4 { background: #F0E8D0; color: #203848; }
 body.mode-text .cover1 .cv-top, body.mode-text .cv-foot { background: none; color: inherit; display: block; padding: 0; }
 body.mode-text .cv-en, body.mode-text .cv-sub, body.mode-text .back-c, body.mode-text .back-legal { color: #203848; text-shadow: none; text-align: left; }
 body.mode-text .cv-logo-wrap { display: block; }
 body.mode-text .cv-logo, body.mode-text .back-logo { width: 300px !important; height: auto !important; background: #101828; border-radius: 6px; }
 body.mode-text .cover4 .rt, body.mode-text .cv-sub .rt { color: #203848; }
-body.mode-text .ao { display: flex; }
 body.mode-text .ao-face { width: 48px !important; height: 48px !important; }
 body.mode-text .bubble { margin: 0; }
 body.mode-text .bubble::after { display: none; }
 body.mode-text .memo input { height: 40px; }
 body.mode-text .memo td { height: 40px; }
 body.mode-text .extra { display: block; width: auto; margin-top: 8px; }
-body.mode-text .wicon { width: 48px !important; height: 48px !important; }

@@ -72,7 +72,12 @@
   const MARK = { win: '●', lose: '○', draw: '△' };
   const RECORD_CELLS = 8;   // せんせき line on page 3: x184..247 in F8 cells
   const other = team => (team === 'blue' ? 'orange' : 'blue');
-  const fx1 = v => (R((+v || 0) * 10) / 10).toFixed(1);
+  // to 0.1, nearest (time, a player's ZONE)
+  const tenth = v => R((+v || 0) * 10) / 10;
+  // to 0.1, cut down: the team capture time, the same formula as the HUD (GS.fixed1), so the end banner,
+  // page 1 and page 2 show the same numbers (and 29.96 never shows as 30.0).
+  const trunc1 = v => F((+v || 0) * 10 + 1e-6) / 10;
+  const fx1 = v => tenth(v).toFixed(1);
   const pad0 = (n, w) => GS.pad(R(+n || 0), w, '0');
 
   // largest remainder: integers proportional to vals that add up exactly to total
@@ -92,7 +97,7 @@
     if (own >= 25) return 'あと ' + fx1(30 - own) + '秒 とどかなかった';
     // the gap: live from the raw scores (D.captureRaw), the mock from its numbers; cut down to 0.1, at least 0.1
     const rc = D.captureRaw, gap = rc ? rc[other(D.youTeam)] - rc[D.youTeam] : opp - own;
-    if ((D.reason === 'timeup' || D.reason === 'dry') && gap > 0) return '確保タイム ' + Math.max(0.1, F(gap * 10 + 1e-6) / 10).toFixed(1) + '秒の さ…';
+    if ((D.reason === 'timeup' || D.reason === 'dry') && gap > 0) return '確保タイム ' + Math.max(0.1, trunc1(gap)).toFixed(1) + '秒の さ…';
     return 'つぎで とりかえそう!';
   }
   function tipFor(o, you) {
@@ -171,7 +176,7 @@
     D.titleLines = titleFor(you);
     check(ck, 'sub', D.sub, M.sub); check(ck, 'comment', D.comment, M.comment); check(ck, 'tip', D.tip, M.tip); check(ck, 'title', D.titleLines, M.titleLines);
     // M.jingle null (live: play's end banner already played it) = no jingle on page 1
-    D.jingle = M.jingle !== undefined ? M.jingle : o === 'draw' ? 'draw' : o;
+    D.jingle = M.jingle !== undefined ? M.jingle : o;
     // water: display values and bar pixels both by the largest remainder method. The total is the
     // stage's initial water (game.mjs initialTotalWater), the bar is 192px = total. ぴったり! only when the
     // four parts really add up to it (|sum - total| < 0.5); otherwise each part is shown as it is.
@@ -203,11 +208,6 @@
   // Play's end banner already plays win / lose / draw, so page 1 of a live result never plays it again.
   const REASON_OF = { '全滅': 'wipe', '陣地を30秒確保': 'zone', 'タイムアップ': 'timeup', '最終局面終了': 'dry' };
   const TEAM_OF = ['blue', 'orange'];
-  // to 0.1, nearest (time, a player's ZONE)
-  const tenth = v => R((+v || 0) * 10) / 10;
-  // to 0.1, cut down: the team capture time, the same formula as the HUD (GS.fixed1), so the end banner,
-  // page 1 and page 2 show the same numbers (and 29.96 never shows as 30.0).
-  const trunc1 = v => F((+v || 0) * 10 + 1e-6) / 10;
   const count = (v, max) => GS.clamp(R(+v || 0), 0, max);   // the table has 2 (KO) / 3 digits
   // GS.app.resultSnapshot() (+ session.record) -> a data set in the GS.MOCK.result format for data().
   // Rows: BLUE (team 0) then ORANGE (team 1), by id. Names: game.mjs actor names ('YOU', 'アオ', ...) -> GS.NAME16 / NAME8.
@@ -380,24 +380,6 @@
     if (D.o === 'lose') rain(L.bg2, t);
     GS.fx.wave = D.o !== 'lose' && !red() ? { y0: 145, y1: 223, amp: 1, period: 32, phase: F(t / 2) } : null;
   }
-  // pages 2-3: the game's menu ground (same manner as the stage select): band on bg1, a dotted
-  // frameLo grid (16px) and blueDk wave lines on bg2, flowing with fx.wave 1 line every 4f (still when
-  // motion is reduced). Low contrast, so the windows on top carry the page.
-  let patCv = null;
-  function pattern() {
-    if (patCv) return patCv;
-    patCv = GS.makeCanvas(256, 224);
-    const c = patCv.getContext('2d');
-    for (let x = 0; x < 256; x += 16) for (let y = 0; y < 224; y += 2) GS.px(c, x, y, 'frameLo');
-    for (let y = 0; y < 224; y += 16) for (let x = 0; x < 256; x += 2) GS.px(c, x, y, 'frameLo');
-    for (let y0 = 8; y0 < 224; y0 += 32) for (let x = 0; x < 256; x++) GS.px(c, x, y0 + R(2 * Math.sin((x / 32) * Math.PI * 2)), 'blueDk');
-    return patCv;
-  }
-  function drawPlainBg(L, t) {
-    GS.rect(L.bg1, 0, 0, 256, 224, 'band');
-    L.bg2.drawImage(pattern(), 0, 0);
-    GS.fx.wave = red() ? null : { y0: 0, y1: 223, amp: 1, period: 32, phase: F(t / 4) };
-  }
   // typewriter (2f per character), the full line stays centred on x128
   function typeText(c, str, y, k, opts) {
     if (k < 0) return;
@@ -500,7 +482,7 @@
   // centred over its numbers (x168), ZONE x208-239.
   const COL = { name: 28, x: 60, ko: 72, hit: 92, waterHead: 160, water: 168, zone: 208 };
   function drawP2(L, D, et, t) {
-    drawPlainBg(L, t);
+    GS.menuGround(L, t);
     const c = L.hud;
     GS.banner(c, 'RESULT', 80, 8, { set: 'H0' });
     GS.text8(c, '2/3', 216, 8, { set: 'HL' });
@@ -588,7 +570,7 @@
     });
   }
   function drawP3(L, D, et, t, menu) {
-    drawPlainBg(L, t);
+    GS.menuGround(L, t);
     // everything on obj (above bg, under nothing): the stamp is drawn last on the same layer, and the
     // landing shake (bg1, bg2, obj) moves the whole page
     const c = L.obj, open = red() ? 1 : GS.step(et + 1, 0, 6);
@@ -674,29 +656,10 @@
     return '水の ゆくえ。しょうごう「' + D.titleLines.join(' ') + '」。' + D.tip;
   }
 
-  const ANCHORS = {
-    1: {
-      heading: [128, 24], sub: [128, 44], reason: [128, 64], time: [128, 80], captureLabel: [128, 92],
-      blueTime: [32, 112], blueBar: [88, 112], orangeBar: [168, 112], orangeTime: [224, 112],
-      blueTeam: [72, 148], orangeTeam: [184, 148], podium: [72, 172], comment: [128, 192], next: [236, 212],
-    },
-    2: {
-      heading: [128, 16], page: [228, 12], window: [128, 104], columns: [128, 40], self: [24, 52], team: [18, 56],
-      defeated: [64, 88], gold: [104, 68], teamZone: [96, 160], weak: [100, 172], next: [236, 204],
-    },
-    3: {
-      heading: [56, 16], record: [180, 16], window: [128, 80], total: [40, 40], perfect: [180, 40], bar: [128, 56],
-      rows: [72, 96], swatch: [20, 68], value: [124, 68], title: [192, 98], tip: [128, 160], menu: [128, 192], cursor: [20, 180],
-    },
-  };
-  const anchors = {};
-  STATES.forEach(s => { anchors[s] = ANCHORS[parse(s)[1]]; });
-
   GS.registerScreen('result', {
     title: 'リザルト',
     states: STATES,
     labels: LABELS,
-    anchors,
     // BGM 04 after the decision's jingle, on all three pages (it goes on from page to page)
     bgm() { return 'result'; },
     enter(st, params) {
@@ -846,7 +809,7 @@
       const issues = [], w0 = warns.length, sm = summary(D);
       for (let p = 1; p <= 3; p++) {
         boxes = p === 3 ? [{ s: '[称号]', k: 'stamp', x0: P3L.stamp[0] - 48, y0: P3L.stamp[1] - 18, x1: P3L.stamp[0] + 48, y1: P3L.stamp[1] + 18 }] : [];
-        GS.renderTo(null, L => {
+        GS.renderTo(L => {
           try { drawPage(L, p, D, finalOf(p, D), 0, p === 3 ? makeMenu() : null); } catch (e) { issues.push('p' + p + ' draw error: ' + e.message); }
         });
         const B = boxes; boxes = null;

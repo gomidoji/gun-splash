@@ -17,7 +17,11 @@
  * Also writes src/js/j16-atlas.js: the ROM text's DotGothic16 glyphs as 1-bit dots on the font's 16-dot grid, read
  * from the outlines of a TrueType subset (see romAtlas below). js/core.js draws ROM text from it instead of rendering
  * the font into a canvas and reading the pixels back, which Safari 26 blurs with anti-fingerprinting noise.
+ *
+ * Last, src/fonts/sha256.txt: the SHA-256 of every file above, so that a changed font shows in a diff as text.
  */
+import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
@@ -73,6 +77,30 @@ function uintBase128(buf, at) {
   for (let i = 0; i < 5; i++) { const b = buf[at.p++]; v = v * 128 + (b & 0x7f); if (!(b & 0x80)) return v; }
   throw new Error('WOFF2: bad UIntBase128');
 }
+// the code point -> glyph map of the cmap table at `at` in buf (format 4 and 12 subtables); glyph 0 = .notdef = not mapped
+function cmapGlyphs(buf, at) {
+  const cmap = new Map();
+  for (let i = 0, n = buf.readUInt16BE(at + 2); i < n; i++) {
+    const off = at + buf.readUInt32BE(at + 8 + i * 8), format = buf.readUInt16BE(off);
+    if (format === 4) {
+      const segX2 = buf.readUInt16BE(off + 6), ends = off + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
+      for (let s = 0; s < segX2; s += 2) {
+        const start = buf.readUInt16BE(starts + s), end = buf.readUInt16BE(ends + s), delta = buf.readInt16BE(deltas + s), ro = buf.readUInt16BE(ranges + s);
+        for (let c = start; c <= end && c !== 0xFFFF; c++) {
+          let g = ro ? buf.readUInt16BE(ranges + s + ro + (c - start) * 2) : c;
+          if (g) g = (g + delta) & 0xFFFF;
+          if (g) cmap.set(c, g);
+        }
+      }
+    } else if (format === 12) {
+      for (let k = 0, n2 = buf.readUInt32BE(off + 12); k < n2; k++) {
+        const r = off + 16 + k * 12, first = buf.readUInt32BE(r), last = buf.readUInt32BE(r + 4), g0 = buf.readUInt32BE(r + 8);
+        for (let c = first; c <= last; c++) cmap.set(c, g0 + c - first);
+      }
+    }
+  }
+  return cmap;
+}
 // the code points of a WOFF2 font's cmap (format 4 and 12 subtables)
 export function woff2Chars(buf) {
   if (buf.toString('latin1', 0, 4) !== 'wOF2') throw new Error('not a WOFF2 file');
@@ -89,26 +117,7 @@ export function woff2Chars(buf) {
   }
   if (!cmap) throw new Error('WOFF2: no cmap');
   const data = brotliDecompressSync(buf.subarray(at.p, at.p + buf.readUInt32BE(20)));
-  const t = data.subarray(cmap[0], cmap[0] + cmap[1]), chars = new Set();
-  for (let i = 0; i < t.readUInt16BE(2); i++) {
-    const off = t.readUInt32BE(8 + i * 8), format = t.readUInt16BE(off);
-    if (format === 4) {
-      const segX2 = t.readUInt16BE(off + 6), ends = off + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
-      for (let s = 0; s < segX2; s += 2) {
-        const start = t.readUInt16BE(starts + s), end = t.readUInt16BE(ends + s), delta = t.readInt16BE(deltas + s), ro = t.readUInt16BE(ranges + s);
-        for (let c = start; c <= end && c !== 0xFFFF; c++) {
-          const g = ro ? t.readUInt16BE(ranges + s + ro + (c - start) * 2) : 1;   // glyph 0 = .notdef = not mapped
-          if (ro ? g !== 0 : ((c + delta) & 0xFFFF) !== 0) chars.add(c);
-        }
-      }
-    } else if (format === 12) {
-      for (let k = 0, n = t.readUInt32BE(off + 12); k < n; k++) {
-        const g = off + 16 + k * 12;
-        for (let c = t.readUInt32BE(g), end = t.readUInt32BE(g + 4); c <= end; c++) chars.add(c);
-      }
-    }
-  }
-  return chars;
+  return new Set(cmapGlyphs(data.subarray(cmap[0], cmap[0] + cmap[1]), 0).keys());   // read inside the table only
 }
 
 // ---- fetching -------------------------------------------------------------------------------------------
@@ -116,10 +125,25 @@ export function woff2Chars(buf) {
 // TrueType)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const UA_TTF = 'fonts.mjs';
-async function get(url, as, ua = UA) {
-  const res = await fetch(url, { headers: { 'User-Agent': ua } });
+// Only Google's two font hosts are asked, and nothing is asked of anyone else: a redirect is not followed (it is an
+// error, like any answer that is not 200). An answer has 30 seconds and 8 MB, counted as it arrives: the largest
+// file today is under 60 KB.
+const FONT_HOST = /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\//;
+const MAX_BYTES = 8e6;
+export async function get(url, as, ua = UA) {
+  if (!FONT_HOST.test(url)) throw new Error('fonts: not a Google Fonts URL: ' + url.slice(0, 80));
+  const res = await fetch(url, { headers: { 'User-Agent': ua }, redirect: 'manual', signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error(`fonts: HTTP ${res.status} for ${url.slice(0, 120)}…`);
-  return as === 'text' ? res.text() : Buffer.from(await res.arrayBuffer());
+  const tooLarge = () => new Error(`fonts: more than ${MAX_BYTES} bytes from ${url.slice(0, 80)} (too large)`);
+  if (+res.headers.get('content-length') > MAX_BYTES) throw tooLarge();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    if ((size += chunk.length) > MAX_BYTES) throw tooLarge();   // leaving the loop cancels the rest of the answer
+    chunks.push(chunk);
+  }
+  const buf = Buffer.concat(chunks);
+  return as === 'text' ? new TextDecoder().decode(buf) : buf;
 }
 // the characters in parts of at most MAX_PARAM bytes of text= (URL-encoded)
 const MAX_PARAM = 3000;
@@ -165,26 +189,7 @@ export function parseTtf(buf) {
   const upm = buf.readUInt16BE(t.head + 18), longLoca = buf.readInt16BE(t.head + 50) === 1;
   const ascender = buf.readInt16BE(t['OS/2'] + 68);   // sTypoAscender: the top of the em box
   const loca = g => longLoca ? buf.readUInt32BE(t.loca + g * 4) : buf.readUInt16BE(t.loca + g * 2) * 2;
-  const cmap = new Map();
-  for (let i = 0, n = buf.readUInt16BE(t.cmap + 2); i < n; i++) {
-    const off = t.cmap + buf.readUInt32BE(t.cmap + 8 + i * 8), format = buf.readUInt16BE(off);
-    if (format === 4) {
-      const segX2 = buf.readUInt16BE(off + 6), ends = off + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
-      for (let s = 0; s < segX2; s += 2) {
-        const start = buf.readUInt16BE(starts + s), end = buf.readUInt16BE(ends + s), delta = buf.readInt16BE(deltas + s), ro = buf.readUInt16BE(ranges + s);
-        for (let c = start; c <= end && c !== 0xFFFF; c++) {
-          let g = ro ? buf.readUInt16BE(ranges + s + ro + (c - start) * 2) : c;
-          if (g) g = (g + delta) & 0xFFFF;
-          if (g) cmap.set(c, g);
-        }
-      }
-    } else if (format === 12) {
-      for (let k = 0, n2 = buf.readUInt32BE(off + 12); k < n2; k++) {
-        const r = off + 16 + k * 12, first = buf.readUInt32BE(r), last = buf.readUInt32BE(r + 4), g0 = buf.readUInt32BE(r + 8);
-        for (let c = first; c <= last; c++) cmap.set(c, g0 + c - first);
-      }
-    }
-  }
+  const cmap = cmapGlyphs(buf, t.cmap);
   function outline(g) {
     const a = loca(g);
     if (a === loca(g + 1)) return [];
@@ -313,6 +318,31 @@ async function main() {
     ' * (base64). js/core.js draws ROM text from these, so no canvas is read back for it. */\n' +
     `(window.GS = window.GS || {}).J16_ATLAS = {\n  chars: ${JSON.stringify(atlas.chars)},\n  data: ${JSON.stringify(atlas.data)},\n};\n`, 'utf8');
   console.log(`fonts: ${ATLAS_FILE}, ${[...atlas.chars].length} ROM glyphs`);
+  await writeFile(new URL(SUMS_FILE, SRC), await fontSums(), 'utf8');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+// What main() made, as "<SHA-256>  <path in src/>" lines (src/fonts/sha256.txt, checked by tests/fonts.test.mjs).
+// A font swapped for another is invisible in a review of the binary; here it is a changed line of text. The text
+// files are hashed with LF line ends, whatever the checkout's are.
+export const SUMS_FILE = 'fonts/sha256.txt';
+export async function fontSums() {
+  const made = (await readdir(OUT)).filter(f => f.endsWith('.woff2') || f === 'fonts.css' || f === 'chars.txt');
+  const lines = [];
+  for (const name of [...made.map(f => 'fonts/' + f), ATLAS_FILE].sort()) {
+    const data = await readFile(new URL(name, SRC));
+    const bytes = name.endsWith('.woff2') ? data : Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'));
+    lines.push(createHash('sha256').update(bytes).digest('hex') + '  ' + name);
+  }
+  return lines.join('\n') + '\n';
+}
+
+// True when the module at `url` (its import.meta.url) is the program being run (node x.mjs), not an import. Node
+// resolves the links (junctions, symlinks) in the entry's path for import.meta.url but leaves process.argv[1] as it
+// was given, so argv[1] is tried both ways. (standalone.mjs uses this too.)
+export function isProgram(url) {
+  const given = process.argv[1];
+  if (!given) return false;
+  if (url === pathToFileURL(given).href) return true;
+  try { return url === pathToFileURL(realpathSync(given)).href; } catch { return false; }
+}
+if (isProgram(import.meta.url)) await main();

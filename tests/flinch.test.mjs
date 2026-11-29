@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, CONFIG } from '../src/game.mjs';
+import { CONFIG } from '../src/game.mjs';
+import { near, quietGame } from './helpers.mjs';
 
 const step = 1 / 60;
 // Bots stand still; actor 0 waits at (400, 360).
 function fixture() {
-  const g = new Game(4);
-  g.botControl = a => ({ x: 0, y: 0, aim: a.aim, shoot: false });
+  const g = quietGame(4);
   Object.assign(g.actors[0], { x: 400, y: 360 });
-  g.start();
   return g;
 }
 // An enemy bullet (10 damage, or a 4-damage weak shot) that reaches actor 0 during one update.
@@ -27,7 +26,7 @@ test('normal hits briefly slow movement and lock fire, then allow shooting befor
   const x = a.x;
   for (let i = 0; i < 5; i++) g.update(step, { x: 1, shoot: true, aim: 0 });
   assert.equal(a.stats.shots, 0);
-  assert.ok(Math.abs(a.x - x - CONFIG.speed * .8 * 5 * step) < 1e-6);
+  near(a.x - x, CONFIG.speed * .8 * 5 * step);
   g.update(step, { shoot: true });
   assert.equal(a.stats.shots, 1);
   assert.ok(a.flinch > 0);
