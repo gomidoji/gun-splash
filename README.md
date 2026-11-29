@@ -4,7 +4,7 @@
 
 ブラウザで遊ぶ、3対3の水鉄砲陣取りゲームです。限られた水を補給しながら、中央の陣地を取り合います。画面は「16ビット家庭用ゲーム機のソフトの復刻版」を意識したドット絵です。
 
-**▶ [ブラウザですぐ遊ぶ](https://share.viveworker.com/v/7y6t9NpMbezXZlDU)**（インストール不要）
+**▶ [ブラウザですぐ遊ぶ](https://gomidoji.github.io/gun-splash/)**（インストール不要）
 
 ![タイトル・試合・リザルトの画面](docs/screenshots.png)
 
@@ -110,7 +110,7 @@ Issue や Pull Request を歓迎します。
 
 ## フォークして自分のアレンジ版を作る人へ
 
-フォークして、自分なりにアレンジした版を公開するのは大歓迎です。そのとき役に立つことをまとめます。
+フォークして、自分なりにアレンジした版を公開するのは大歓迎です。そのとき役に立つことを以下にまとめます。
 
 - **フォントの作り直し**：フォーク先では、あなたがメンテナーです。新しい文字を使ったら、自分で `npm run fonts` を実行してください（インターネット環境が要ります）。同梱のフォントはどれも OFL 1.1 で、改変版に元の名前を使えなくする「予約フォント名」はないので、作り直したものもそのまま配れます。
 - **リポジトリの場所**：`package.json` の `homepage`、`repository`、`bugs` を、自分のリポジトリに書きかえてください。`play.html` の先頭に入るリポジトリの場所は、ここから取られます。
@@ -126,7 +126,9 @@ Issue や Pull Request を歓迎します。
 
 ## 公式の配布元
 
-公式のものは、このリポジトリと、上の「ブラウザですぐ遊ぶ」のリンクだけです。ほかの場所にある `play.html` は、だれかが中身を変えているかもしれません。
+公式のものは、このリポジトリと、上の「ブラウザですぐ遊ぶ」のリンク（GitHub Pages の <https://gomidoji.github.io/gun-splash/>）だけです。ほかの場所にある `play.html` は、だれかが中身を変えているかもしれません。
+
+GitHub Pages のページは、main にコミットが入るたびに、GitHub Actions がテストを通してから `play.html` を作って公開します（`.github/workflows/pages.yml`）。公開している 1ファイル版は <https://gomidoji.github.io/gun-splash/play.html>、その SHA-256 は <https://gomidoji.github.io/gun-splash/play.html.sha256> にあります。
 
 1ファイル版の `play.html` は、先頭に、バージョンとこのリポジトリの場所が書いてあり、ライセンスの全文も入っています。同じコミットから `npm run build` で作ると、どのパソコンでも 1 バイトも違わないファイルになります。このリポジトリの Releases に `play.html` を出すときは、もとのコミット（タグ）と SHA-256 を添えるので、手元のファイルを見くらべて確かめられます。
 
@@ -148,7 +150,7 @@ Issue や Pull Request を歓迎します。
 
 Gun Splash (ガン・スプラッシュ) is a 3-vs-3 water-pistol turf battle that runs in the browser. Refill your limited water and fight over the zone in the middle. It is drawn in pixel art and presented as a re-release of a game for a 16-bit home console.
 
-**▶ [Play it in your browser](https://share.viveworker.com/v/7y6t9NpMbezXZlDU)** (nothing to install)
+**▶ [Play it in your browser](https://gomidoji.github.io/gun-splash/)** (nothing to install)
 
 ### Features
 
@@ -268,7 +270,9 @@ Your stage progress, your settings and anything you type on the manual's memo pa
 
 ### Official copies
 
-The only official ones are this repository and the "Play it in your browser" link above. A `play.html` from anywhere else may have been changed by someone.
+The only official ones are this repository and the "Play it in your browser" link above (GitHub Pages, <https://gomidoji.github.io/gun-splash/>). A `play.html` from anywhere else may have been changed by someone.
+
+Each time a commit lands on main, GitHub Actions runs the tests, builds `play.html` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The published single file is at <https://gomidoji.github.io/gun-splash/play.html>, and its SHA-256 at <https://gomidoji.github.io/gun-splash/play.html.sha256>.
 
 The single-file `play.html` starts with its version and the address of this repository, and carries the full license text. Built with `npm run build` from the same commit, it is the same file on every computer, byte for byte. When a `play.html` is published on this repository's Releases page, it comes with its commit (the tag) and its SHA-256, so you can check a copy against it.
 

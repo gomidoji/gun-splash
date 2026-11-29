@@ -1,0 +1,81 @@
+# Publishes the official play page on GitHub Pages (https://gomidoji.github.io/gun-splash/) on every push to main:
+# tests, builds play.html, and serves it as the site's index.html, with a copy at play.html and its SHA-256.
+#
+# Two jobs, so that the repository's own scripts never run with a token that can write:
+#   build  (read-only)  checks out main, runs npm test and npm run build, packs the site
+#   deploy (can write)  runs no code from the repository: it only hands the packed site to GitHub Pages
+#
+# Needs Settings -> Pages -> Build and deployment -> Source: GitHub Actions. The github-pages environment that this
+# makes lets only main deploy.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+# one deployment at a time, and a newer push waits for the one in progress instead of cutting it off
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Test
+        run: npm test
+
+      - name: Build play.html
+        run: npm run build
+
+      # only the built page goes on the site, never the repository's other files
+      - name: Pack the site
+        run: |
+          mkdir _site
+          cp play.html _site/index.html
+          cp play.html _site/play.html
+          (cd _site && sha256sum play.html | tee play.html.sha256)
+
+      - name: Hand the site to the deploy job
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+          retention-days: 7
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write      # publish the site
+      id-token: write   # prove to GitHub Pages that this run is the deployment
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

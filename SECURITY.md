@@ -4,11 +4,11 @@
 
 ## 対象のバージョン
 
-修正を入れるのは、`main` ブランチの最新だけです。古いコミットや古いリリースを直した版は出しません。
+修正を入れるのは、`main` ブランチの最新だけです。古いコミットや古いリリースを直したものは出しません。
 
 ## 脆弱性の報告
 
-脆弱性を見つけたら、公開の Issue や Pull Request には書かずに、GitHub の非公開の報告（Private vulnerability reporting）で知らせてください。
+脆弱性を見つけたら、公開の Issue や Pull Request には書かずに、GitHub の非公開の報告（Private vulnerability reporting）でお知らせください。
 
 1. このリポジトリの［Security and quality］タブを開きます（［Security］と表示されることもあります）。
 2. ［Report a vulnerability］を押して、フォームに書きます。
