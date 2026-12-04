@@ -48,6 +48,12 @@ test('manual.html: only its own files; its one inline script is the one the poli
   assert.doesNotMatch(html, /<[^>]+\son[a-z]+=/, 'no inline event handler');
 });
 
+test('index.html shows the version in package.json on the start screen', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const shown = [...(await page('index.html')).matchAll(/<p class="version">復刻版 Ver\.([^<]*)<\/p>/g)].map(m => m[1]);
+  assert.deepEqual(shown, [pkg.version], `write 復刻版 Ver.${pkg.version} into src/index.html, once`);
+});
+
 test('both pages load js/store.js first: every other script reads saved data and messages through it', async () => {
   for (const name of ['index.html', 'manual.html']) {
     const first = /<script\b[^>]*\bsrc="([^"]*)"/.exec(await page(name));

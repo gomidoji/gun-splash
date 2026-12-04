@@ -225,7 +225,8 @@ body.lay-landscape .rail, body.touch-pc .rail { display: flex; }
 .lead { margin: 0 0 24px; font-size: 17px; line-height: 1.7; color: var(--sub); }
 .boot-btns { display: flex; flex-direction: column; gap: 10px; max-width: 320px; }
 .boot-btns .btn { text-align: left; font-size: 16px; }
-.credit { margin-top: 28px; color: #8C9AA4; font-size: 12px; }
+.credit { margin: 28px 0 0; color: #8C9AA4; font-size: 12px; }
+.version { margin: 4px 0 0; color: #8C9AA4; font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   .boot-inner { flex-direction: column; gap: 20px; }
   .pkg-box { width: min(320px, 84vw); }

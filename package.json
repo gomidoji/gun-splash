@@ -1,6 +1,6 @@
 {
   "name": "gun-splash",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Gun Splash: a 3-vs-3 water-pistol turf battle for the browser, in 16-bit console pixel art",
   "private": true,
   "license": "MIT",
