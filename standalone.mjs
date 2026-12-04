@@ -8,6 +8,10 @@
  *    are in the file once: js/shell.js copies this element's text into the embedded manual.
  *  - <link rel="stylesheet" href="./style.css">     -> <style>…</style>
  *  - <link rel="icon" href="./icon.svg">            -> data: URL (base64)
+ *  - <link rel="apple-touch-icon" href="./icons/…"> -> data: URL (base64)
+ *  - <link rel="manifest" href="./manifest.webmanifest"> stays as it is: the one file the page names. The manifest and
+ *    its icons are not in play.html; on the site (.github/workflows/pages.yml) they lie next to it, so Android can
+ *    add the game to the home screen. Opened from file://, the browser finds no manifest, and nothing changes.
  *  - <link rel="modulepreload">                     -> removed
  *  - <script src="./js/X.js"></script>              -> <script data-gs-src="js/X.js">…</script> (classic, same order)
  *  - <script type="module" src="./app.mjs">         -> app.mjs and its static imports (game.mjs, aim.mjs), dependencies
@@ -18,9 +22,9 @@
  *    (a blob: document with the scripts above inlined), so the manual opens offline inside the single file.
  *  - the page's Content-Security-Policy -> CSP below (the manual's own is dropped: a blob: document inherits the
  *    policy of the page that made it)
- * Nothing comes from the network, and the policy makes the browser hold the file to that. To keep the file small,
- * comments and indentation are stripped (strip.mjs) from every inlined script and stylesheet and from the markup's
- * <!-- --> comments; each script must compile as it is inlined.
+ * Nothing comes from the network except the manifest from the page's own site, and the policy makes the browser hold
+ * the file to that. To keep the file small, comments and indentation are stripped (strip.mjs) from every inlined
+ * script and stylesheet and from the markup's <!-- --> comments; each script must compile as it is inlined.
  *
  * The same commit gives the same play.html, byte for byte, on every machine: text is read with LF line ends
  * whatever the checkout's are, and nothing of the machine or the time goes into the file. The file starts with the
@@ -69,10 +73,13 @@ const DECL_RE = new RegExp(String.raw`^export\s+((?:async\s+)?function\*?|class|
 
 // What the browser lets play.html do: run the scripts and styles written in it, use the fonts and images written
 // in it as data: URLs, and frame the manual it builds as a blob: document. Nothing can be loaded from, or sent to,
-// anywhere else (default-src 'none' covers fetch, XHR, WebSocket, workers, media and the rest).
+// anywhere else (default-src 'none' covers fetch, XHR, WebSocket, workers, media and the rest). The one exception is
+// the web app manifest from the page's own site (manifest-src 'self'): a file the browser reads, never sends to.
 export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; " +
-  "font-src data:; frame-src blob:; base-uri 'none'; form-action 'none'";
+  "font-src data:; manifest-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'";
 const CSP_META = /<meta http-equiv="Content-Security-Policy" content="[^"]*">/g;
+// the one link to a file that play.html keeps (see the top of this file)
+export const MANIFEST_LINK = '<link rel="manifest" href="./manifest.webmanifest">';
 // an attribute that loads a file: any tag, any quoting; data: URLs and "#…" (a place in the page) are not loads
 const LOADS_RE = /<[a-z][^>]*?\s(?:src|href|srcset|poster|data)\s*=\s*(?:"(?!data:|#)[^"]*"|'(?!data:|#)[^']*'|(?!["']|data:|#)[^\s>]+)/i;
 
@@ -250,6 +257,10 @@ export async function build() {
   const icon = Buffer.from(await read('icon.svg'));
   replaceOnce(/<link rel="icon" href="\.\/icon\.svg" type="image\/svg\+xml">/g,
     () => `<link rel="icon" href="data:image/svg+xml;base64,${icon.toString('base64')}" type="image/svg+xml">`, 'icon link');
+  const touchIcon = await readFile(await regular('icons/apple-touch-icon.png'));
+  replaceOnce(/<link rel="apple-touch-icon" href="\.\/icons\/apple-touch-icon\.png">/g,
+    () => `<link rel="apple-touch-icon" href="data:image/png;base64,${touchIcon.toString('base64')}">`, 'apple-touch-icon link');
+  if (html.split(MANIFEST_LINK).length !== 2) fail(`index.html: expected ${MANIFEST_LINK} once`);
 
   html = html.replace(/^<link rel="modulepreload" href="[^"]*">\n/gm, '');
 
@@ -312,14 +323,14 @@ export async function build() {
   if (!html.includes(CHARSET) || charsetEnd > 1024) fail(`play.html: ${CHARSET} must end within the first 1024 bytes (it ends at ${charsetEnd})`);
 
   // Nothing but data: URLs may be loaded ("#…" is a place in the page, not a load): the markup outside the inline
-  // scripts / styles, the styles' url() and @import; and the same for the manual as js/shell.js will assemble it
-  // (the two stylesheet links and the <script src="js/X.js"></script> tags it swaps are taken out first: whatever
-  // else names a file would be missing inside the single file, where the served manual finds it).
+  // scripts / styles (MANIFEST_LINK aside), the styles' url() and @import; and the same for the manual as js/shell.js
+  // will assemble it (the two stylesheet links and the <script src="js/X.js"></script> tags it swaps are taken out
+  // first: whatever else names a file would be missing inside the single file, where the served manual finds it).
   const noScripts = text => text.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1</script>');
   const noStyles = text => text.replace(/(<style\b[^>]*>)[\s\S]*?<\/style>/gi, '$1</style>');
   const cssLoad = sheet => /@import\b/i.exec(sheet) || /url\(\s*(?!["']?data:)[^)]*\)/i.exec(sheet);
   const withStyles = noScripts(html);
-  let loads = LOADS_RE.exec(noStyles(withStyles));
+  let loads = LOADS_RE.exec(noStyles(withStyles).replace(MANIFEST_LINK, ''));
   if (loads) fail('play.html still loads a file: ' + loads[0]);
   for (const [, sheet] of withStyles.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
     if ((loads = cssLoad(sheet))) fail('play.html still loads a file from CSS: ' + loads[0]);

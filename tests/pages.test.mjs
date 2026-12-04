@@ -23,7 +23,7 @@ test('index.html: only its own files, and no inline script or style that would n
   const html = await page('index.html');
   assert.deepEqual(policy(html), {
     'default-src': ["'none'"], 'script-src': ["'self'"], 'style-src': ["'self'"], 'img-src': ["'self'", 'data:'],
-    'font-src': ["'self'"], 'frame-src': ["'self'"], 'base-uri': ["'none'"], 'form-action': ["'none'"],
+    'font-src': ["'self'"], 'manifest-src': ["'self'"], 'frame-src': ["'self'"], 'base-uri': ["'none'"], 'form-action': ["'none'"],
   });
   assert.deepEqual(inlineScripts(html), [], 'no inline script');
   assert.doesNotMatch(html, /<style\b/, 'no inline stylesheet');

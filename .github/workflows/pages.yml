@@ -1,5 +1,6 @@
 # Publishes the official play page on GitHub Pages (https://gomidoji.github.io/gun-splash/) on every push to main:
-# tests, builds play.html, and serves it as the site's index.html, with a copy at play.html and its SHA-256.
+# tests, builds play.html, and serves it as the site's index.html, with a copy at play.html and its SHA-256, and the
+# web app manifest with its icons (src/manifest.webmanifest, src/icons/).
 #
 # Two jobs, so that the repository's own scripts never run with a token that can write:
 #   build  (read-only)  checks out main, runs npm test and npm run build, packs the site
@@ -50,12 +51,15 @@ jobs:
       - name: Build play.html
         run: npm run build
 
-      # only the built page goes on the site, never the repository's other files
+      # only the built page goes on the site, with the web app manifest and the icons in src/icons/ (adding the game
+      # to an Android home screen), never the repository's other files
       - name: Pack the site
         run: |
-          mkdir _site
+          mkdir -p _site/icons
           cp play.html _site/index.html
           cp play.html _site/play.html
+          cp src/manifest.webmanifest _site/manifest.webmanifest
+          cp src/icons/*.png _site/icons/
           (cd _site && sha256sum play.html | tee play.html.sha256)
 
       - name: Hand the site to the deploy job

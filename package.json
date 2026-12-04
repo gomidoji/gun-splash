@@ -9,5 +9,5 @@
   "bugs": "https://github.com/gomidoji/gun-splash/issues",
   "type": "module",
   "engines": { "node": ">=22" },
-  "scripts": { "start": "node server.mjs", "build": "node standalone.mjs", "fonts": "node fonts.mjs", "test": "node --test tests/*.test.mjs" }
+  "scripts": { "start": "node server.mjs", "build": "node standalone.mjs", "fonts": "node fonts.mjs", "icons": "node icons.mjs", "test": "node --test tests/*.test.mjs" }
 }

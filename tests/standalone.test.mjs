@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { FACES } from '../fonts.mjs';
-import { build, convertModule } from '../standalone.mjs';
+import { build, convertModule, MANIFEST_LINK } from '../standalone.mjs';
 
 const built = await build();
 const { html } = built;
@@ -18,10 +18,11 @@ test('play.html carries the single file\'s Content-Security-Policy, once, before
   const metas = [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)];
   assert.equal(metas.length, 1);
   assert.ok(metas[0].index < html.search(/<(?:script|link|style)\b/));
-  // The whole policy, word for word: nothing of the network in it (no host, no scheme but data: and blob:, no
-  // 'self': file:// has none). Whoever changes it in standalone.mjs has to change it here too.
+  // The whole policy, word for word: nothing of the network in it (no host, no scheme but data: and blob:, and
+  // 'self' only for the manifest on the site: file:// has none). Whoever changes it in standalone.mjs has to change
+  // it here too.
   assert.equal(metas[0][1], "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; " +
-    "font-src data:; frame-src blob:; base-uri 'none'; form-action 'none'");
+    "font-src data:; manifest-src 'self'; frame-src blob:; base-uri 'none'; form-action 'none'");
 });
 
 test('the embedded manual has no policy of its own (it inherits play.html\'s) and no file to load', () => {
@@ -59,12 +60,22 @@ test('play.html carries the license text of every bundled font', () => {
 
 test('play.html is the same on every machine: LF only, nothing loaded from a file or the network', () => {
   assert.ok(!html.includes('\r'));
-  const markup = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1</script>').replace(/(<style\b[^>]*>)[\s\S]*?<\/style>/gi, '$1</style>');
+  // the manifest link is the one file named (for the site, next to play.html: see standalone.mjs), once
+  assert.equal(html.split(MANIFEST_LINK).length, 2, 'the manifest link, once');
+  const markup = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1</script>').replace(/(<style\b[^>]*>)[\s\S]*?<\/style>/gi, '$1</style>')
+    .replace(MANIFEST_LINK, '');
   // any tag, any quoting; data: URLs and "#…" are not loads
   assert.doesNotMatch(markup, /<[a-z][^>]*?\s(?:src|href|srcset|poster|data)\s*=\s*(?:"(?!data:|#)[^"]*"|'(?!data:|#)[^']*'|(?!["']|data:|#)[^\s>]+)/i);
   for (const [, sheet] of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
     assert.doesNotMatch(sheet, /@import\b|url\(\s*(?!["']?data:)/i);
   }
+});
+
+test('play.html carries the iOS home-screen icon itself, byte for byte', async () => {
+  const icon = await readFile(new URL('../src/icons/apple-touch-icon.png', import.meta.url));
+  const links = [...html.matchAll(/<link rel="apple-touch-icon" href="([^"]*)">/g)];
+  assert.equal(links.length, 1);
+  assert.equal(links[0][1], 'data:image/png;base64,' + icon.toString('base64'));
 });
 
 test('every inlined script compiles as it stands in the file', () => {

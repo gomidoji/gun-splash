@@ -5,13 +5,21 @@
 <meta charset="utf-8">
 <!-- Only this site's own files are loaded (plus the data: wallpaper js/shell.js draws); nothing is sent anywhere.
      standalone.mjs swaps this for the single file's policy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#101820">
 <meta name="description" content="有限の水で戦う、3対3の水鉄砲ゲーム。水たまりを選び、補給を見切り、中央の陣地を制圧しよう。">
 <title>ガン・スプラッシュ 復刻版</title>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
+<!-- Added to the home screen: the icons (made by icons.mjs) and the name under them; it opens without the browser's
+     bars. Android reads the manifest; iOS reads the apple-* lines (play.html carries the iOS icon as a data: URL). -->
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="ガン・スプラッシュ">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="./fonts/fonts.css">
 <link rel="stylesheet" href="./style.css">
 <link rel="modulepreload" href="./app.mjs">
