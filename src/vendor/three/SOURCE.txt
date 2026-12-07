@@ -1,0 +1,17 @@
+three.js 0.187.0 (r187), MIT License (LICENSE in this folder), used by box.html.
+
+The files are those of the npm package "three", unchanged:
+  https://registry.npmjs.org/three/-/three-0.187.0.tgz
+  integrity sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==
+  package/build/three.module.js -> three.module.js
+  package/build/three.core.js   -> three.core.js
+  package/LICENSE               -> LICENSE
+
+To update: put the new version's three.module.js, three.core.js and LICENSE here, unchanged, and write the version,
+the tarball's address and integrity (npm view three@<version> dist) and the SHA-256 lines below anew
+(sha256sum three.core.js three.module.js LICENSE). tests/box.test.mjs holds the files to these lines.
+
+SHA-256:
+613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578  three.core.js
+104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341  three.module.js
+8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc  LICENSE

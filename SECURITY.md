@@ -32,7 +32,7 @@
 たとえば、次のようなものです。
 
 - 細工した URL や保存データ（localStorage）で、ゲームのページの中で意図しないスクリプトが動く
-- ゲームが、遊んでいるあいだに外部と通信する
+- ゲームが、遊んでいるあいだに外部と通信する（1ファイル版の「はこを みる」で、公式サイトのパッケージのページを開くことはのぞきます）
 - 開発用のサーバーが、`src/` の外のファイルを返す
 
 次のものは、脆弱性としては扱いません。
@@ -85,7 +85,7 @@ As far as you know them, these help:
 For example:
 
 - A crafted URL or saved data (localStorage) makes a script run inside the game's page that should not run there
-- The game talks to another server while you play
+- The game talks to another server while you play (other than 「はこを みる」 in the single file opening the package page on the official site)
 - The development server returns a file from outside `src/`
 
 These are not treated as vulnerabilities:

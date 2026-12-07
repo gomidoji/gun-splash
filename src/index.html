@@ -25,6 +25,10 @@
 <link rel="modulepreload" href="./app.mjs">
 <link rel="modulepreload" href="./game.mjs">
 <link rel="modulepreload" href="./aim.mjs">
+<!-- in <head>, so they run before the page is first drawn: store.js first (the others read saved data through it), then
+     power.js, which keeps the launcher out of sight when the package page's 起動する opens the game (?power=1) -->
+<script src="./js/store.js"></script>
+<script src="./js/power.js"></script>
 </head>
 <body class="lay-pc wp-water boot-open">
 <div id="app">
@@ -33,7 +37,6 @@
     <nav class="tools" aria-label="復刻版のメニュー">
       <button type="button" class="tb tb-pause" data-act="pause" hidden aria-label="ポーズ">ポーズ</button>
       <button type="button" class="tb" data-act="manual" aria-label="せつめいしょ"><span class="long">せつめいしょ</span><span class="short" aria-hidden="true">説明</span></button>
-      <button type="button" class="tb pc-only" data-act="display" id="tb-display">表示</button>
       <button type="button" class="tb pc-only" data-act="sound" id="tb-sound">音 OFF</button>
       <button type="button" class="tb" data-act="settings">設定</button>
       <button type="button" class="tb tb-mock" data-act="mock">MOCK</button>
@@ -69,13 +72,13 @@
       <h1 id="boot-title">ガン・スプラッシュ <span class="tag">復刻版</span></h1>
       <p class="lead">199X年の 3対3 水でっぽう陣取りを、いまの画面で。</p>
       <div class="boot-btns">
-        <button type="button" class="btn primary" data-act="play-mute">▶ あそぶ（音なし）</button>
-        <button type="button" class="btn" data-act="play-sound">▶ あそぶ（音あり）</button>
+        <button type="button" class="btn primary" data-act="play">▶ あそぶ</button>
         <button type="button" class="btn ghost" data-act="boot-manual">取扱説明書をよむ</button>
+        <button type="button" class="btn ghost" data-act="box">はこを みる</button>
       </div>
       <p class="credit">©199X GUN SPLASH PROJECT ／ 復刻版 ©20XX GUN SPLASH PROJECT</p>
       <!-- the version in package.json: change both together (tests/pages.test.mjs holds them to that) -->
-      <p class="version">復刻版 Ver.0.2.0</p>
+      <p class="version">復刻版 Ver.0.3.0</p>
     </div>
   </div>
 </section>
@@ -93,7 +96,8 @@
     <div class="row"><span class="k" id="lbl-red">動きをへらす</span><div class="seg" data-key="reducedPref" role="radiogroup" aria-labelledby="lbl-red"><button type="button" data-v="auto">自動</button><button type="button" data-v="on">ON</button><button type="button" data-v="off">OFF</button></div></div>
     <div class="row"><span class="k" id="lbl-sub">字幕</span><div class="seg" data-key="subtitles" role="radiogroup" aria-labelledby="lbl-sub"><button type="button" data-v="0">OFF</button><button type="button" data-v="1">ON</button></div></div>
   </div>
-  <button type="button" class="btn wide" data-act="reset">タイトルにもどる（リセット）</button>
+  <button type="button" class="btn wide" data-act="reset">タイトル画面からリスタート</button>
+  <button type="button" class="btn wide" data-act="boot">スタート画面にもどる</button>
   <button type="button" class="btn wide ghost" data-act="reset-progress" aria-live="polite">ステージの進みぐあいを最初にもどす</button>
 </aside>
 
@@ -114,7 +118,6 @@
 <div id="toasts"></div>
 <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-<script src="./js/store.js"></script>
 <script src="./js/j16-atlas.js"></script>
 <script src="./js/core.js"></script>
 <script src="./js/bgm.js"></script>

@@ -207,6 +207,11 @@ body.lay-landscape .rail, body.touch-pc .rail { display: flex; }
   background: radial-gradient(ellipse at 30% 30%, rgba(104, 152, 248, .14), rgba(16, 24, 32, 0) 60%), var(--bg);
 }
 #boot[hidden] { display: none; }
+/* ?power=1 (js/power.js): out of sight from the first paint, until js/shell.js hides it the usual way; and the game
+   screen too, as the launcher no longer covers it: until js/shell.js has placed and sized it (layout()), it sits
+   in the top left corner */
+html.power-on #boot { display: none; }
+html.power-on #stage { visibility: hidden; }
 .boot-inner { display: flex; align-items: center; gap: 48px; width: 100%; max-width: 1040px; margin: auto; }
 .pkg { margin: 0; flex: 0 0 auto; text-align: center; }
 .pkg-box {

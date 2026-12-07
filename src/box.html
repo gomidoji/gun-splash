@@ -1,0 +1,139 @@
+<!doctype html>
+<!-- The package in 3D: the box of ガン・スプラッシュ, to turn over in the hand, open, and start the cartridge that is in it.
+     Drawn with three.js (vendor/three/, the npm files unchanged; see vendor/three/SOURCE.txt). The box's faces, the
+     cartridge and the manual's cover are pictures of the package design (box/tex/). Everything else is box/*.mjs:
+     main.mjs loads view.mjs, which draws. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!-- Only this site's own files are loaded; nothing is sent anywhere. No inline script or style: the policy stays this
+     strict (tests/box.test.mjs). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101820">
+<meta name="description" content="ガン・スプラッシュの はこを、手に取るように 3D で ながめられます。">
+<title>ガン・スプラッシュ はこ</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./fonts/fonts.css">
+<link rel="stylesheet" href="./box/box.css">
+<link rel="modulepreload" href="./box/view.mjs">
+<link rel="modulepreload" href="./vendor/three/three.core.js">
+<link rel="modulepreload" href="./vendor/three/three.module.js">
+<script type="module" src="./box/main.mjs"></script>
+</head>
+<body>
+
+<header class="bar">
+  <h1 class="title">ガン・スプラッシュ <span class="sub">はこ</span></h1>
+  <div class="bar-end">
+    <!-- hidden until the 3D view is showing (box/view.mjs): only the view plays sounds -->
+    <button type="button" class="btn btn-icon" id="sound" aria-pressed="false" aria-label="音" hidden>♪</button>
+    <a class="btn" href="./">ゲームへ</a>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+  <!-- aria-hidden and out of the tab order until the box is showing (box/view.mjs) -->
+  <canvas class="view" id="view" role="img" aria-hidden="true" aria-describedby="transcript-note"
+    aria-label="ガン・スプラッシュの はこ。ドラッグか やじるしキーで まわせます。"></canvas>
+  <!-- the parts of the screen the box is fitted into, clear of the bars (box.css places them, box/view.mjs reads them):
+       closed, and open (on a phone on its side, clear of the column of buttons too) -->
+  <div class="frame" id="frame" aria-hidden="true"></div>
+  <div class="frame frame-open" id="frame-open" aria-hidden="true"></div>
+  <!-- the front of the box while the 3D view loads, and instead of it where it cannot run -->
+  <figure class="still" id="still">
+    <img src="./box/tex/box-front.png" width="512" height="930" alt="ガン・スプラッシュの はこの おもて">
+    <noscript><p class="still-note">この画面では 3D を表示できません。</p></noscript>
+  </figure>
+
+  <!-- for screen readers: what is printed on each face (kept in step with the design by hand) -->
+  <section class="sr-only" aria-labelledby="transcript-title">
+    <h2 id="transcript-title">はこに いんさつされている 文字と え</h2>
+    <p id="transcript-note">はこの 6つの 面と、中の カセットと せつめいしょの 文字と えは、このあとに あります。</p>
+    <h3>おもて</h3>
+    <p>GS-SPL　16ビット家庭用ゲーム機用</p>
+    <p>ガン・スプラッシュ　GUN SPLASH</p>
+    <p>3対3 水たまりの攻防</p>
+    <p>3たい3！ 中央の 陣地を うばえ！</p>
+    <p>え：ゆうやけの まちの 水たまりで、ブルーチームと オレンジチームの キャラクターが 水でっぽうを うちあっている。</p>
+    <p>GUN SPLASH PROJECT　1人用　陣取りアクション</p>
+    <h3>うら</h3>
+    <p>GS-SPL　16ビット家庭用ゲーム機用</p>
+    <p>ながい 雨が やんだ。まちに 水たまりが のこった。でも 水には かぎりが ある。</p>
+    <p>3たい3で 陣地を うばいあえ！</p>
+    <p>あそびかた</p>
+    <p>1　陣地を 30秒 まもれ！ 中央の 陣地を あわせて 30秒 まもった チームの かち。</p>
+    <p>2　水たまりで ほきゅう！ ポンプの そばで とまると 水たまりに 水を たせるぞ。</p>
+    <p>3　水が なくなると…！？ ステージの 水が つきたら さいごの 15秒が はじまるぞ。</p>
+    <p>え：ゲーム画面。水たまりの ある フィールドで、中央の 陣地を はさんで ブルーと オレンジが 3対3で たたかっている。</p>
+    <p>え：ゲーム画面。YOU WIN! ブルーチームの かち! 陣地30秒確保で 決着。</p>
+    <p>陣地を 30秒 まもって YOU WIN！ あいてを ぜんいん たおしても かち！</p>
+    <p>きみは ブルーチーム！ なかま 2人と あいての 3人は コンピュータが うごかすぞ。</p>
+    <p>水でっぽうは 3しゅるい</p>
+    <p>ノーマル：中きょりの れんしゃ</p>
+    <p>スプラッシュ：近くに ひろがる さんだん</p>
+    <p>ロングバレル：ためて とおくまで つらぬく</p>
+    <p>ステージ：入門から 上級まで 4ステージ。さらに なぞの ステージも…？</p>
+    <p>ひんばん GS-SPL　対応きしゅ 16ビット家庭用ゲーム機　プレイ人数 1人　ジャンル 陣取りアクション</p>
+    <p>バーコード 4 9XXXXX XXXXXX</p>
+    <p>禁無断転載　このソフトおよび説明書を、無断で複製・賃貸することを禁じます。</p>
+    <p>GUN SPLASH PROJECT　ていか X,X00円（ぜいべつ）　©199X GUN SPLASH PROJECT</p>
+    <h3>背</h3>
+    <p>GS-SPL　ガン・スプラッシュ　GUN SPLASH　GUN SPLASH PROJECT　16ビット家庭用ゲーム機用</p>
+    <h3>右がわ</h3>
+    <p>GS-SPL　ガン・スプラッシュ　3対3 水たまりの攻防</p>
+    <h3>上</h3>
+    <p>ガン・スプラッシュ　GS-SPL　16ビット家庭用ゲーム機用　GUN SPLASH PROJECT</p>
+    <h3>下</h3>
+    <p>GS-SPL　16ビット家庭用ゲーム機用　GUN SPLASH PROJECT</p>
+    <p>このカセットは 16ビット家庭用ゲーム機せんようです。ほかの きかいでは 使えません。</p>
+    <p>©199X GUN SPLASH PROJECT</p>
+    <h3>はこの 中</h3>
+    <p>とうめいな ケースに 入った カセットと、せつめいしょが 入っています。</p>
+    <h3>カセット おもて</h3>
+    <p>はいいろの カセット。ラベルは、え：ゆうやけの 水べで、ブルーと オレンジの キャラクターが 水でっぽうを うちあっている。</p>
+    <p>ガン・スプラッシュ　GUN SPLASH</p>
+    <p>GS-SPL　16ビット家庭用ゲーム機用　©199X GUN SPLASH PROJECT</p>
+    <p>ラベルの 下に GS-SPL　16ビット カセット</p>
+    <h3>カセット うら</h3>
+    <p>ご注意</p>
+    <p>端子部に さわったり、水に ぬらしたり しないでください。</p>
+    <p>電源を入れたまま ぬきさし しないでください。</p>
+    <p>直射日光や あつい所を さけて 保管してください。</p>
+    <p>GS-SPL　©199X GUN SPLASH PROJECT　16ビット家庭用ゲーム機用</p>
+    <h3>せつめいしょの ひょうし</h3>
+    <p>GS-SPL　取扱説明書</p>
+    <p>ガン・スプラッシュ　GUN SPLASH　3対3 水たまりの攻防</p>
+    <p>え：ゆうやけの まちの 水たまりで、オレンジチームの 3人と、手前の ブルーチームの 3人が むかいあっている。</p>
+    <p>©199X GUN SPLASH PROJECT</p>
+  </section>
+</main>
+
+
+<footer class="foot">
+  <p class="hint" id="hint" hidden>
+    <span class="hint-mouse">ドラッグで まわす　スクロールで よる</span>
+    <span class="hint-touch">ゆびで まわす　ピンチで よる</span>
+    <span class="hint-key">やじるしキーで まわす　+ - で よる</span>
+  </p>
+  <!-- one lid button, first in both states (はこを あける / はこに もどす), so the focus is never lost; the others come
+       and go with the state. 起動する and せつめいしょ are plain links: they work without the animation too. -->
+  <div class="actions" id="actions" hidden>
+    <button type="button" class="btn btn-go" id="lid">はこを あける</button>
+    <button type="button" class="btn btn-quiet" id="reset">正面に もどす</button>
+    <a class="btn btn-quiet" id="manual" href="./manual.html" hidden>せつめいしょ</a>
+    <a class="btn btn-go" id="launch" href="./?power=1" hidden>起動する</a>
+  </div>
+</footer>
+
+<!-- 起動する: the screen goes dark, then comes on like a picture tube (box.css), and the game's page opens -->
+<div class="crt" id="crt" aria-hidden="true"></div>
+
+<p class="status" id="status" role="status" aria-live="polite"></p>
+<!-- what happened, for screen readers (the box opened, the cartridge went back): the status line above is for loading
+     and for errors only, and shows -->
+<p class="sr-only" id="say" role="status" aria-live="polite"></p>
+
+</body>
+</html>

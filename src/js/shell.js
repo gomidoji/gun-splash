@@ -22,6 +22,8 @@
   const queryOn = key => query.getAll(key).indexOf('1') >= 0;   // ?key=1 anywhere in the query
   const MOCK_ON = queryOn('mock') || queryOn('debug');
   const HASH_ON = queryOn('mock');
+  // ?power=1: the package page's 起動する (box.html) — straight to the title screen, as あそぶ does, without the launcher
+  const POWER_ON = queryOn('power');
   GS.hashRouting = HASH_ON;
   if (!MOCK_ON) $('#topbar [data-act="mock"]').remove();
 
@@ -581,17 +583,13 @@
   };
 
   // ------------------------------------------------------------------ top bar
-  const DISPLAY_LABEL = { dot: 'ドット等倍', 43: '4:3', crt: 'ブラウン管風' };
   const SOUND_LABEL = v => (v <= 0 ? 'OFF' : v < 0.2 ? '小' : v < 0.4 ? '中' : '大');
   function syncTopbar() {
-    const d = $('#tb-display');
-    if (d) { d.textContent = window.innerWidth < 760 ? '表示' : '表示：' + DISPLAY_LABEL[prefs.display]; d.title = '表示：' + DISPLAY_LABEL[prefs.display]; }
     const s = $('#tb-sound'); if (s) { s.textContent = '音 ' + SOUND_LABEL(GS.state.sound); s.setAttribute('aria-pressed', String(GS.state.sound > 0)); }
     // [ポーズ] in the top bar: portrait, and touch PCs (tablets held sideways with 560px or more: no keyboard Esc there,
     // and the side rails may have no room left); landscape has its own in the left rail
     const p = $('.tb-pause'); if (p) p.hidden = !(curId === 'play' && (GS.state.layout === 'portrait' || body.classList.contains('touch-pc')));
   }
-  function cycleDisplay() { const order = ['dot', '43', 'crt']; setPref('display', order[(order.indexOf(prefs.display) + 1) % 3]); }
   function cycleSound() { const order = [0, 0.15, 0.3, 0.5]; const i = order.findIndex(v => Math.abs(v - GS.state.sound) < 0.01); GS.audioInit(); GS.setSound(order[(i + 1) % 4]); }
 
   // ------------------------------------------------------------------ settings
@@ -701,14 +699,24 @@
     launcherDrawn = true;
     GS.still('title', 'title', $('#boot-shot'));
   }
-  function hideBoot() { body.classList.remove('boot-open'); bootEl.hidden = true; syncInert(); }
-  function showBoot() { body.classList.add('boot-open'); bootEl.hidden = false; syncInert(); sizeLauncher(); const b = $('#boot .primary'); if (b) b.focus({ preventScroll: true }); }
+  // The start screen is a modal layer like 設定 (GS.state.bootOpen stops the screen under it and keeps the keys). At
+  // page start nothing runs under it yet; from 設定「スタート画面にもどる」 a screen does (a match, the title's demo), so its
+  // music fades out too: あそぶ then starts again from the title screen (goTitle), which brings its own.
+  function hideBoot() { body.classList.remove('boot-open'); bootEl.hidden = true; GS.state.bootOpen = false; syncInert(); }
+  function showBoot() {
+    body.classList.add('boot-open'); bootEl.hidden = false; GS.state.bootOpen = true;
+    GS.input.clear(); releasePad();
+    if (GS.current.id && GS.bgm) GS.bgm.stop(6);
+    syncInert(); sizeLauncher();
+    const b = $('#boot .primary'); if (b) b.focus({ preventScroll: true });
+  }
   // power on / reset: the title screen from its first state, boot (the company logo)
   function goTitle() { hideBoot(); GS.go('title', 'boot'); }
   let powerPending = false;
-  function powerOn(withSound) {
+  // あそぶ: sound starts off (設定 or the sound button turns it on)
+  function powerOn() {
     GS.audioInit(); // inside the click (user gesture), so the AudioContext may start
-    GS.setSound(withSound ? 0.3 : 0);
+    GS.setSound(0);
     // the launcher stays until app.mjs has installed GS.app (core.js boot gate)
     if (powerPending) return;
     powerPending = true;
@@ -738,19 +746,26 @@
   window.addEventListener('hashchange', () => routeFromHash());
 
   // ------------------------------------------------------------------ actions & keys
+  // はこを みる: the package page (box.html), beside the game where it is served; from a copy opened as a file (or a
+  // page with no address of its own), the one on the official site
+  const BOX_PAGE = 'https://gomidoji.github.io/gun-splash/box.html';
+  function openBoxPage() {
+    const served = location.protocol === 'https:' || location.protocol === 'http:';
+    location.assign(served ? new URL('box.html', location.href).href : BOX_PAGE);
+  }
   const actions = {
     pause: () => GS.input.press('pause'),
     manual: openManualHere,
-    display: cycleDisplay,
+    box: openBoxPage,
     sound: cycleSound,
     settings: toggleSettings,
     mock: toggleMock,
     'close-settings': closeSettings,
     'close-mock': () => { mockEl.hidden = true; },
     reset: () => { closeSettings(); goTitle(); },
+    boot: () => { closeSettings(); showBoot(); },
     'reset-progress': resetProgress,
-    'play-mute': () => powerOn(false),
-    'play-sound': () => powerOn(true),
+    play: powerOn,
     'boot-manual': () => GS.shell.openManual('cover1'),
     step1: () => GS.tick(1),
     'restart-state': () => GS.restart(),
@@ -805,7 +820,16 @@
     // (This runs before app.mjs, a deferred module, so the boot gate is always still closed here.)
     const hashId = hashRoute().split('/')[0];
     const deferred = HASH_ON && !!hashId && !!GS.screens[hashId];
-    if (!deferred) showBoot();
+    const powered = POWER_ON && !deferred;
+    // layout() has placed the game screen: js/power.js's class (?power=1) can go, whichever way the page starts
+    document.documentElement.classList.remove('power-on');
+    if (powered) {
+      hideBoot(); // the page opens with the launcher up (index.html), kept out of sight by js/power.js until now
+      // once only: a reload, or a link copied from the address bar, shows the launcher as usual
+      query.delete('power');
+      const qs = query.toString();
+      try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) { /* ignore */ }
+    } else if (!deferred) showBoot();
     setTimeout(() => {
       if (GS.isReady()) return;
       console.error('[shell] app.mjs has not installed GS.app (GS.installApp) after 10 s');
@@ -813,6 +837,8 @@
     }, 10000);
     await GS.boot({ rom }); // resolves after GS.installApp (core.js boot gate)
     drawLauncher();
+    // no click here, so no AudioContext yet: the sound starts off, and turning it on in 設定 starts the audio
+    if (powered) { GS.setSound(0); goTitle(); }
     if (GS.state.fontFallback) GS.shell.toast('ドットフォントを読みこめなかったため、代替フォントで表示しています');
     if (!routeFromHash() && deferred && !GS.current.id) showBoot(); // the hash named a state that does not exist
     GS.dirty = true;

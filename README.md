@@ -14,6 +14,7 @@
 - 3対3のBOT戦。仲間も敵も、水の補給、陣地の取り合い、かくれて撃つ、を自分で考えて動きます。
 - PCとスマホ・タブレットのブラウザで遊べます。1ファイル版は、インターネットにつながっていなくても動きます。
 - ふりがな付きの取扱説明書が、ゲームの中で読めます。
+- スタート画面の「はこを みる」で、パッケージ（箱）を 3D で回してながめ、開けて中のカセットを取り出せます。
 - 画面の読み上げと、酔い防止のため「動きをへらす」設定に対応しています。
 
 ## 遊び方
@@ -32,7 +33,7 @@ npm start
 npm run build    # play.html ができます
 ```
 
-最新の Chrome、Edge、Safari、Firefox 向けです。音ははじめOFFです（起動画面の「あそぶ（音あり）」で始めるか、［設定］でONにします）。
+最新の Chrome、Edge、Safari、Firefox 向けです。音ははじめOFFです（［設定］でONにします）。
 
 ## ルール
 
@@ -58,7 +59,7 @@ npm run build    # play.html ができます
 
 ## 開発
 
-依存パッケージはありません。`src/` がゲーム本体で、ビルドせずにそのまま静的配信できます（`src/index.html` から始まります）。
+依存パッケージはありません。`src/` がゲーム本体で、ビルドせずにそのまま静的配信できます（`src/index.html` から始まります）。パッケージを 3D でながめるページ（`src/box.html`）だけは three.js を使い、npm で公開されているファイルをそのまま `src/vendor/three/` に同梱しています（版とハッシュは `src/vendor/three/SOURCE.txt`）。
 
 ```sh
 npm test         # テスト（tests/）
@@ -75,9 +76,11 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 | `src/js/store.js` | 保存したデータの読み書きと、ゲームと説明書間のメッセージ処理 |
 | `src/js/core.js` | 描画、入力、音、画面の切り替えの土台 |
 | `src/js/title.js`, `play.js`, `result.js` | タイトル・ステージ選択、試合、リザルトの各画面 |
-| `src/js/shell.js` | 起動画面、設定、説明書の呼び出しなど、ゲーム画面の外側の処理 |
+| `src/js/shell.js`, `power.js` | スタート画面、設定、説明書の呼び出しなど、ゲーム画面の外側の処理（`power.js` は、パッケージのページの「起動する」で開いたとき、スタート画面を出さずにタイトル画面から始めるための前処理） |
 | `src/js/sprites*.js`, `bgm*.js` | ドット絵と音楽（どちらもテキストのデータ） |
 | `src/manual.html`, `src/js/manual.js` | 取扱説明書 |
+| `src/box.html`, `src/box/` | パッケージ（箱）を 3D で回してながめ、開けて中のカセットを取り出し、起動できるページ。`src/box/tex/` は箱の各面、カセットのおもてとうら、せつめいしょの表紙の絵 |
+| `src/vendor/three/` | three.js（npm の公開ファイルそのまま。`SOURCE.txt` に版とハッシュ） |
 | `tests/` | テスト（`node --test`） |
 
 ### テスト用の URL スイッチ
@@ -115,12 +118,15 @@ Issue や Pull Request を歓迎します。
 - **フォントの作り直し**：フォーク先では、あなたがメンテナーです。新しい文字を使ったら、自分で `npm run fonts` を実行してください（インターネット環境が要ります）。同梱のフォントはどれも OFL 1.1 で、改変版に元の名前を使えなくする「予約フォント名」はないので、作り直したものもそのまま配れます。
 - **リポジトリの場所**：`package.json` の `homepage`、`repository`、`bugs` を、自分のリポジトリに書きかえてください。`play.html` の先頭に入るリポジトリの場所は、ここから取られます。
 - **保存データの名前**：保存データは `gs-` で始まる名前で localStorage に入ります（`src/js/` で `'gs-` を検索すると見つかります）。本家と同じサイトに置くと保存データを共有してしまうので、名前の先頭を自分のものに変えてください。テスト（`tests/store.test.mjs`）にも同じ名前があります。
-- **ネットにつながる機能**：ゲームのページは、外部と通信できない設定（Content-Security-Policy）にしてあります。オンラインの機能を足すときは、`src/index.html`、`src/manual.html`、`standalone.mjs` の `CSP` と、それを確かめるテスト（`tests/pages.test.mjs`、`tests/standalone.test.mjs`）を、必要なぶんだけ広げてください。
+- **「はこを みる」の行き先**：サーバーで配るときは、ゲームと同じところの `box.html` を開きます。ダウンロードした 1ファイル版から開いたときだけは本家のページを開くので、`src/js/shell.js` の `BOX_PAGE` を自分のサイトに書きかえてください。
+- **ネットにつながる機能**：ゲームのページは、外部と通信できない設定（Content-Security-Policy）にしてあります。オンラインの機能を足すときは、`src/index.html`、`src/manual.html`、`src/box.html`、`standalone.mjs` の `CSP` と、それを確かめるテスト（`tests/pages.test.mjs`、`tests/box.test.mjs`、`tests/standalone.test.mjs`）を、必要なぶんだけ広げてください。
 - **名前とライセンス**：下の「ライセンス」のとおり、名前を変えるか、改造版だとわかるように書いてください。`LICENSE` の著作権表示は残し、自分の分を足してください。
 
 ## プライバシー
 
-このゲームは、遊んでいるあいだ外部と通信しません。ページ自身が、外部との通信をブラウザに禁じさせる設定（Content-Security-Policy）を持っています。
+このゲームは、遊んでいるあいだ外部と通信しません。ページ自身が、外部との通信をブラウザに禁じさせる設定（Content-Security-Policy）を持っています。パッケージのページ（`box.html`）も同じで、なにも送らず、なにも保存しません。
+
+ただし、ダウンロードした 1ファイル版で「はこを みる」を押したときだけは、公式サイト（GitHub Pages）のパッケージのページにページが切りかわります。このときは GitHub のサーバーと通信します（インターネットが必要です）。
 
 ステージの進みぐあい、設定、説明書のメモ欄に書いた文字は、お使いのブラウザの中（localStorage）にだけ保存されます。ただし、同じサイトに置かれたほかのページ（1ファイル版をパソコンで開いたときは、パソコンにあるほかの HTML ファイル）からは読み書きできます。メモ欄に大事なことは書かないでください。
 
@@ -128,7 +134,7 @@ Issue や Pull Request を歓迎します。
 
 公式のものは、このリポジトリと、上の「ブラウザですぐ遊ぶ」のリンク（GitHub Pages の <https://gomidoji.github.io/gun-splash/>）だけです。ほかの場所にある `play.html` は、だれかが中身を変えているかもしれません。
 
-GitHub Pages のページは、main にコミットが入るたびに、GitHub Actions がテストを通してから `play.html` を作って公開します（`.github/workflows/pages.yml`）。公開している 1ファイル版は <https://gomidoji.github.io/gun-splash/play.html>、その SHA-256 は <https://gomidoji.github.io/gun-splash/play.html.sha256> にあります。
+GitHub Pages のページは、main にコミットが入るたびに、GitHub Actions がテストを通してから `play.html` を作って公開します（`.github/workflows/pages.yml`）。公開している 1ファイル版は <https://gomidoji.github.io/gun-splash/play.html>、その SHA-256 は <https://gomidoji.github.io/gun-splash/play.html.sha256> にあります。同じところに、パッケージのページ（<https://gomidoji.github.io/gun-splash/box.html>）と、そこから開く取扱説明書のページも置いています。ゲームの「はこを みる」はここを開きます（ダウンロードした 1ファイル版から開いたときも、このページです）。
 
 1ファイル版の `play.html` は、先頭に、バージョンとこのリポジトリの場所が書いてあり、ライセンスの全文も入っています。同じコミットから `npm run build` で作ると、どのパソコンでも 1 バイトも違わないファイルになります。このリポジトリの Releases に `play.html` を出すときは、もとのコミット（タグ）と SHA-256 を添えるので、手元のファイルを見くらべて確かめられます。
 
@@ -138,11 +144,13 @@ GitHub Pages のページは、main にコミットが入るたびに、GitHub A
 
 ## ライセンス
 
-[MIT License](LICENSE)。ゲームの中の「©199X GUN SPLASH PROJECT」や「禁無断転載」という表記は、復刻版という設定の演出で、実際のライセンスは MIT です。
+[MIT License](LICENSE)。ゲームと、その取扱説明書・パッケージ（`box.html` と `src/box/tex/` の絵）の中の「©199X GUN SPLASH PROJECT」「禁無断転載」「定価」などの表記は、復刻版という設定の演出で、実際のライセンスは MIT です。
 
-ライセンスが認めているのは、このリポジトリにあるもの（コード、ドット絵、音楽）を使うことです。名前については何も決めていません。改造したものを公式の「ガン・スプラッシュ」として配ったり、作者が配っているように見せたりしないでください。改造版を公開するときは、名前を変えるか、改造版だとわかるように書いてください。
+ライセンスが認めているのは、このリポジトリにあるもの（コード、ドット絵、パッケージの絵、音楽）を使うことです。名前については何も決めていません。改造したものを公式の「ガン・スプラッシュ」として配ったり、作者が配っているように見せたりしないでください。改造版を公開するときは、名前を変えるか、改造版だとわかるように書いてください。
 
 `src/fonts/` に同梱しているフォント（DotGothic16、BIZ UDPGothic、Dela Gothic One、M PLUS Rounded 1c）は、どれも [SIL Open Font License 1.1](https://openfontlicense.org/) です。それぞれのライセンス文は同じフォルダーの `*-OFL.txt` にあります。
+
+`src/vendor/three/` に同梱している three.js は MIT License です。ライセンス文は同じフォルダーの `LICENSE` にあります。
 
 ---
 
@@ -158,6 +166,7 @@ Gun Splash (ガン・スプラッシュ) is a 3-vs-3 water-pistol turf battle th
 - 3-vs-3 against bots. Your allies and your opponents decide for themselves when to refill, when to fight over the zone and when to shoot from cover.
 - Plays in browsers on PCs, phones and tablets. The single-file version also works offline.
 - An in-game manual (in Japanese, with readings on every kanji).
+- 「はこを みる」 on the start screen shows the package (the box) in 3D: turn it in your hand, open it and take the cartridge out.
 - Supports screen readers and a "reduce motion" setting.
 
 ### How to play
@@ -176,7 +185,7 @@ To play without a server, build the single-file version and double-click it (it 
 npm run build    # creates play.html
 ```
 
-It is made for recent versions of Chrome, Edge, Safari and Firefox. Sound starts off; choose "あそぶ（音あり）" (play with sound) on the start screen, or turn it on in [設定] (settings). The game's text is in Japanese.
+It is made for recent versions of Chrome, Edge, Safari and Firefox. Sound starts off; turn it on in [設定] (settings). The game's text is in Japanese.
 
 ### Rules
 
@@ -202,7 +211,7 @@ It is made for recent versions of Chrome, Edge, Safari and Firefox. Sound starts
 
 ### Development
 
-There are no dependencies. `src/` is the game itself and can be served as static files without a build (the entry point is `src/index.html`).
+There are no dependencies. `src/` is the game itself and can be served as static files without a build (the entry point is `src/index.html`). Only the page that shows the package in 3D (`src/box.html`) uses three.js, whose published npm files are bundled unchanged in `src/vendor/three/` (version and hashes in `src/vendor/three/SOURCE.txt`).
 
 ```sh
 npm test         # run the tests (tests/)
@@ -219,9 +228,11 @@ npm run fonts    # rebuild the fonts (src/fonts/) and the in-game text glyphs (n
 | `src/js/store.js` | Reading and writing saved data, and the messages between the game and its manual (values from outside are checked here before they are used) |
 | `src/js/core.js` | The base for drawing, input, sound and screen changes |
 | `src/js/title.js`, `play.js`, `result.js` | The title / stage select, match and result screens |
-| `src/js/shell.js` | Everything around the game screen: the start screen, settings, opening the manual |
+| `src/js/shell.js`, `power.js` | Everything around the game screen: the start screen, settings, opening the manual (`power.js`: when the package page's 起動する opens the game, it starts at the title screen without showing the start screen) |
 | `src/js/sprites*.js`, `bgm*.js` | Pixel art and music (both as text data) |
 | `src/manual.html`, `src/js/manual.js` | The in-game manual |
+| `src/box.html`, `src/box/` | The page that shows the package (the box) in 3D, to turn in the hand, open, take the cartridge out of and start; `src/box/tex/` holds the pictures of the box's faces, the cartridge's front and back, and the manual's cover |
+| `src/vendor/three/` | three.js (the published npm files, unchanged; version and hashes in `SOURCE.txt`) |
 | `tests/` | The tests (`node --test`) |
 
 #### URL switches for testing
@@ -259,12 +270,15 @@ You are very welcome to fork the game and publish your own take on it. Some thin
 - **Rebuilding the fonts**: in your fork, you are the maintainer. When you use new characters, run `npm run fonts` yourself (it needs the internet). The bundled fonts are all under OFL 1.1 with no Reserved Font Name, so you can ship the rebuilt files as they are.
 - **Where your repository is**: change `homepage`, `repository` and `bugs` in `package.json` to your own repository. The address at the top of `play.html` comes from there.
 - **Names of the saved data**: saved data goes into localStorage under names that start with `gs-` (search `src/js/` for `'gs-` to find them). On the same site as the original, your version would share the saved data, so change the start of the names to your own. The same names appear in the tests (`tests/store.test.mjs`).
-- **Features that use the network**: the game's pages carry a setting (a Content-Security-Policy) that blocks any connection to other servers. To add an online feature, widen it as far as you need in `src/index.html`, `src/manual.html` and `CSP` in `standalone.mjs`, and in the tests that check it (`tests/pages.test.mjs`, `tests/standalone.test.mjs`).
+- **Where 「はこを みる」 goes**: served, it opens `box.html` beside the game. Only from a downloaded single file does it open the original's page, so change `BOX_PAGE` in `src/js/shell.js` to your own site.
+- **Features that use the network**: the game's pages carry a setting (a Content-Security-Policy) that blocks any connection to other servers. To add an online feature, widen it as far as you need in `src/index.html`, `src/manual.html`, `src/box.html` and `CSP` in `standalone.mjs`, and in the tests that check it (`tests/pages.test.mjs`, `tests/box.test.mjs`, `tests/standalone.test.mjs`).
 - **Name and license**: as the License section below says, rename it or say clearly that it is modified. Keep the copyright notice in `LICENSE` and add your own.
 
 ### Privacy
 
-The game does not talk to any server while you play. The page itself carries a setting (a Content-Security-Policy) that makes the browser refuse any such connection.
+The game does not talk to any server while you play. The page itself carries a setting (a Content-Security-Policy) that makes the browser refuse any such connection. The package page (`box.html`) is the same: it sends and stores nothing.
+
+The one exception: in a downloaded single file, 「はこを みる」 leaves the game for the package page on the official site (GitHub Pages). That is a request to GitHub's servers, and it needs the internet.
 
 Your stage progress, your settings and anything you type on the manual's memo page are stored only in your own browser (localStorage). Other pages of the same site can read and change them, though (for the single-file version opened on a computer: other HTML files on that computer). Do not write anything important on the memo page.
 
@@ -272,7 +286,7 @@ Your stage progress, your settings and anything you type on the manual's memo pa
 
 The only official ones are this repository and the "Play it in your browser" link above (GitHub Pages, <https://gomidoji.github.io/gun-splash/>). A `play.html` from anywhere else may have been changed by someone.
 
-Each time a commit lands on main, GitHub Actions runs the tests, builds `play.html` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The published single file is at <https://gomidoji.github.io/gun-splash/play.html>, and its SHA-256 at <https://gomidoji.github.io/gun-splash/play.html.sha256>.
+Each time a commit lands on main, GitHub Actions runs the tests, builds `play.html` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The published single file is at <https://gomidoji.github.io/gun-splash/play.html>, and its SHA-256 at <https://gomidoji.github.io/gun-splash/play.html.sha256>. Beside them are the package page (<https://gomidoji.github.io/gun-splash/box.html>) and the manual page it opens. The game's 「はこを みる」 opens it (from a downloaded single file too).
 
 The single-file `play.html` starts with its version and the address of this repository, and carries the full license text. Built with `npm run build` from the same commit, it is the same file on every computer, byte for byte. When a `play.html` is published on this repository's Releases page, it comes with its commit (the tag) and its SHA-256, so you can check a copy against it.
 
@@ -282,8 +296,10 @@ Feel free to post gameplay videos and to stream the game.
 
 ### License
 
-[MIT License](LICENSE). The "©199X GUN SPLASH PROJECT" and "禁無断転載" (all rights reserved) lines inside the game are part of the re-release fiction; the real license is MIT.
+[MIT License](LICENSE). The "©199X GUN SPLASH PROJECT", "禁無断転載" (all rights reserved) and price lines in the game, its manual and the package page (`box.html` and the pictures in `src/box/tex/`) are part of the re-release fiction; the real license is MIT.
 
-The license is about using what is in this repository (the code, the pixel art and the music). It says nothing about the name. Please do not present a modified build as the official Gun Splash (ガン・スプラッシュ), or as something its author distributes: rename it, or say clearly that it is modified.
+The license is about using what is in this repository (the code, the pixel art, the package pictures and the music). It says nothing about the name. Please do not present a modified build as the official Gun Splash (ガン・スプラッシュ), or as something its author distributes: rename it, or say clearly that it is modified.
 
 The fonts bundled in `src/fonts/` (DotGothic16, BIZ UDPGothic, Dela Gothic One, M PLUS Rounded 1c) are all under the [SIL Open Font License 1.1](https://openfontlicense.org/). Their license texts are the `*-OFL.txt` files in the same folder.
+
+three.js, bundled in `src/vendor/three/`, is under the MIT License. Its license text is the `LICENSE` file in the same folder.

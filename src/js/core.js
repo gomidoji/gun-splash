@@ -103,7 +103,7 @@
   GS.state = Object.assign({
     frame: 0, reduced: false, sound: 0, bgm: true, warnSound: true, stereo: true, display: 'dot', scaleMode: 'auto',
     layout: 'pc', touch: false, freeze: false, fontFallback: false,
-    grid: false, manualOpen: false, settingsOpen: false, subtitles: false,
+    grid: false, manualOpen: false, settingsOpen: false, bootOpen: false, subtitles: false,
   }, GS.state || {});
 
   // ---------------------------------------------------------------------
@@ -1323,7 +1323,8 @@
     const k = keyStick(); if (k.x || k.y) { const m = Math.hypot(k.x, k.y); inp.lastDir.x = k.x / m; inp.lastDir.y = k.y / m; }
   }
   function inputEnd() { inp.now = new Set(); pointer.justDown = pointer.justUp = pointer.moved = false; }
-  function inputBlocked() { return GS.state.manualOpen || GS.state.settingsOpen; }
+  // the modal layers (manual, 設定, the start screen) keep the keys: the game under them gets none
+  function inputBlocked() { return GS.state.manualOpen || GS.state.settingsOpen || GS.state.bootOpen; }
   function attachInput(cv) {
     window.addEventListener('keydown', e => {
       if (inputBlocked()) return;
@@ -1513,7 +1514,7 @@
       const k = label + ':' + e.message;
       if (!errSeen.has(k)) { errSeen.add(k); console.error('[GS] ' + label, e); }
       if ((errRun[label] = (errRun[label] || 0) + 1) === 60) {
-        GS.shell.toast('エラーが おきました。設定の「タイトルにもどる」か、ページの再読みこみを ためしてください', { ms: 15000 });
+        GS.shell.toast('エラーが おきました。設定の「タイトル画面からリスタート」か、ページの再読みこみを ためしてください', { ms: 15000 });
       }
       return undefined;
     }
@@ -1542,7 +1543,8 @@
   GS.restart = function () { if (cur.id) GS.go(cur.id, cur.state, cur.params); };
   GS.autoPause = function (reason) { const d = screens[cur.id]; if (d && d.onPause) safe(() => d.onPause(reason), cur.id + '.onPause'); };
 
-  function updatesBlocked() { const s = GS.state; return s.freeze || s.manualOpen || s.settingsOpen; }
+  // ... and stops while one is open (the start screen too: 設定「スタート画面にもどる」 shows it over a running screen)
+  function updatesBlocked() { const s = GS.state; return s.freeze || s.manualOpen || s.settingsOpen || s.bootOpen; }
   function step() {
     inputBegin();
     if (cur.fresh) cur.fresh = false; else cur.t++;

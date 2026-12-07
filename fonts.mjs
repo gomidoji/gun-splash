@@ -47,11 +47,12 @@ const MUST_HAVE = [[0x21, 0x7E], [0x3041, 0x3093], [0x30A1, 0x30F6]];
 // the code points of `text` in MUST_HAVE
 export const mustHave = text => [...text].map(c => c.codePointAt(0)).filter(c => MUST_HAVE.some(([a, b]) => c >= a && c <= b));
 
-// the text files of src/ outside src/fonts/, as paths relative to src/ with "/"
+// the text files of src/ outside src/fonts/ and src/vendor/ (other people's code, kept as published: none of its text
+// is shown in these fonts), as paths relative to src/ with "/"
 async function textFiles() {
   return (await readdir(SRC, { recursive: true }))
     .map(p => p.split('\\').join('/'))
-    .filter(p => /\.(?:html|css|js|mjs)$/.test(p) && !p.startsWith('fonts/') && p !== ATLAS_FILE)
+    .filter(p => /\.(?:html|css|js|mjs)$/.test(p) && !p.startsWith('fonts/') && !p.startsWith('vendor/') && p !== ATLAS_FILE)
     .sort();
 }
 

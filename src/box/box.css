@@ -1,0 +1,192 @@
+/* box.html: a dark studio around the 3D view, and the few controls over it, in the package's colours. */
+html, body { margin: 0; height: 100%; }
+body {
+  overflow: hidden; overscroll-behavior: none;
+  background: #06080e radial-gradient(ellipse 80% 70% at 50% 42%, #22325a 0%, #141e38 38%, #0a0e18 72%, #06080e 100%);
+  color: #F0E8D0; font-family: "BIZ UDPGothic", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  /* the box is fitted between the bars: the top bar is 44px of button between 12px paddings, the bottom one a 20px
+     line of hint, a 12px gap and 44px of button between its paddings */
+  --frame-top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  --frame-bottom: calc(max(20px, env(safe-area-inset-bottom)) + 88px);
+  --frame-side: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+.stage { position: fixed; inset: 0; }
+.view {
+  display: block; width: 100%; height: 100%; touch-action: none; cursor: grab;
+  opacity: 0; transition: opacity .6s ease;
+}
+.view.over-link { cursor: pointer; }   /* the mouse is over the manual, which opens its page */
+.view.dragging { cursor: grabbing; }
+.view:focus { outline: none; }
+.view:focus-visible { outline: 3px solid #50D0C0; outline-offset: -6px; }
+body.ready .view { opacity: 1; }
+/* with reduced motion, the box opens and closes out of sight: the view dips out and comes back (box/view.mjs) */
+body.ready .view.dip { opacity: 0; }
+
+/* where the box goes (box/view.mjs fits it into this), and the picture of its front while loading or without 3D */
+.frame, .still {
+  position: absolute; top: var(--frame-top); bottom: var(--frame-bottom); left: var(--frame-side); right: var(--frame-side);
+  margin: 0; pointer-events: none;
+}
+.frame { visibility: hidden; }
+/* phone on its side: closed, the box stands the whole height between the title and the hint on the left (220px) and
+   the bar's buttons on the right (147px); open, the case and the box keep clear of the title and of the column of
+   buttons */
+@media (orientation: landscape) and (max-height: 560px) {
+  .frame:not(.frame-open), .still { left: calc(var(--frame-side) + 220px); right: calc(var(--frame-side) + 147px); }
+  .frame-open { top: calc(max(12px, env(safe-area-inset-top)) + 56px); right: calc(var(--frame-side) + 144px); }
+}
+.still {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  transition: opacity .6s ease;
+}
+.still img {
+  display: block; width: auto; height: auto; min-height: 0; max-width: 86%; max-height: 90%;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, .55);
+}
+.still-note { margin: 0; font-family: "DotGothic16", monospace; font-size: 15px; letter-spacing: .06em; color: #F0E8D0; }
+body.ready .still { opacity: 0; }
+
+/* the bars lie over the 3D view (their own empty parts let presses through to it) */
+.bar, .foot { z-index: 1; }
+.bar {
+  position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.title {
+  margin: 0; font-family: "DotGothic16", monospace; font-weight: 400; font-size: 18px; line-height: 1.4;
+  letter-spacing: .08em; color: #F8E8A0;
+}
+.title .sub { margin-left: .3em; font-size: 14px; color: #F0E8D0; }
+.bar-end { display: flex; align-items: center; gap: 8px; }
+
+.btn {
+  pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 44px; min-width: 44px; padding: 0 18px; border: 0; border-radius: 0; cursor: pointer;
+  font-family: "BIZ UDPGothic", sans-serif; font-weight: 700; font-size: 14px; letter-spacing: .08em; line-height: 1;
+  text-decoration: none; color: #203848; background: #F0E8D0; box-shadow: 0 3px 0 #6E7A8C;
+}
+.btn:hover { background: #F8E8A0; }
+.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #6E7A8C; }
+.btn:focus { outline: none; }
+.btn:focus-visible { outline: 3px solid #50D0C0; outline-offset: 3px; }
+/* the one to press: gold; the others: an outline on the dark */
+.btn-go { background: #F8D860; color: #101828; box-shadow: 0 3px 0 #A88C30; }
+.btn-go:hover { background: #F8E8A0; }
+.btn-go:active { box-shadow: 0 1px 0 #A88C30; }
+.btn-quiet { background: rgba(16, 24, 40, .78); color: #F0E8D0; box-shadow: inset 0 0 0 2px #F0E8D0; }
+.btn-quiet:hover { background: #203848; }
+.btn-quiet:active { box-shadow: inset 0 0 0 2px #F0E8D0; }
+/* the sound: a note, struck through while it is off (the state shows by shape, not by colour alone) */
+.btn-icon { position: relative; width: 44px; padding: 0; font-family: "DotGothic16", monospace; font-size: 20px; letter-spacing: 0; }
+.btn-icon[aria-pressed="false"]::after {
+  content: ""; position: absolute; left: 7px; right: 7px; top: 50%; height: 3px; margin-top: -1.5px;
+  background: #203848; transform: rotate(-45deg);
+}
+.btn-icon[aria-pressed="true"] { background: #F8E8A0; }
+/* while the box opens or closes: shown, but it does nothing yet */
+.btn[aria-disabled="true"] { opacity: .55; cursor: default; }
+.btn[aria-disabled="true"]:active { transform: none; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+/* each button that comes rises into place (the later one a beat after) */
+.actions .btn { animation: btn-in .18s ease-out backwards; }
+.actions #launch { animation-delay: .04s; }
+@keyframes btn-in { from { opacity: 0; transform: translateY(8px); } }
+
+.foot {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.hint {
+  margin: 0; font-family: "DotGothic16", monospace; font-size: 14px; line-height: 20px; letter-spacing: .08em;
+  color: #F0E8D0; text-shadow: 0 2px 0 #06080e;
+}
+.hint-touch, .hint-key { display: none; }
+@media (pointer: coarse) {
+  .hint-mouse { display: none; }
+  .hint-touch { display: inline; }
+}
+/* the canvas has the keyboard's focus: the keys, whatever the pointer */
+body:has(.view:focus-visible) .hint-key { display: inline; }
+body:has(.view:focus-visible) :is(.hint-mouse, .hint-touch) { display: none; }
+
+/* 起動する: the screen goes black; a thin bright line opens across its middle, dims while it is still thin, and spreads
+   dimly into the whole screen in the game's own background, so the game's page opens dark on dark: a picture tube
+   coming on. Only the thin line is bright, never a wide part of the screen, and it comes once. box/view.mjs moves on
+   to the game when the beam ends. */
+.crt { position: fixed; inset: 0; z-index: 10; background: #000; opacity: 0; visibility: hidden; pointer-events: none; }
+.crt.on, .crt.fade { visibility: visible; pointer-events: auto; }
+.crt.on { animation: crt-dark .2s ease-in forwards; }
+.crt::before, .crt::after { content: ""; position: absolute; inset: 0; opacity: 0; }
+.crt::before { background: #F4FBFF; clip-path: inset(calc(50% - 1.5px) 50%); }
+.crt::after { background: repeating-linear-gradient(rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px); }
+.crt.on::before { animation: crt-beam .45s .22s linear forwards; }
+.crt.on::after { animation: crt-lines .45s .22s linear forwards; }
+@keyframes crt-dark { to { opacity: 1; } }
+@keyframes crt-beam {
+  0% { opacity: 1; clip-path: inset(calc(50% - 1.5px) 50%); background: #F4FBFF; }
+  27% { opacity: 1; clip-path: inset(calc(50% - 1.5px) 0); background: #F4FBFF; }
+  40% { opacity: 1; clip-path: inset(calc(50% - 5px) 0); background: #56646F; }
+  70% { opacity: 1; clip-path: inset(0); background: #1A2530; }
+  100% { opacity: 1; clip-path: inset(0); background: #101820; }
+}
+@keyframes crt-lines { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+/* with reduced motion: only a short fade to the game's background */
+.crt.fade { background: #101820; opacity: 1; transition: opacity .2s linear; }
+
+/* loading, and why there is no 3D: a line over the picture, readable on it */
+
+.status {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--frame-bottom) - 12px);
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 8px 14px;
+  text-align: center; font-family: "DotGothic16", monospace; font-size: 14px; line-height: 20px; letter-spacing: .08em;
+  color: #F0E8D0; background: rgba(6, 8, 14, .82); pointer-events: none;
+}
+.status:empty { padding: 0; background: none; }
+.status:focus { outline: none; }
+
+/* a phone on its side: the box takes the whole height, between the corners where the title, the buttons and the hint
+   sit */
+@media (orientation: landscape) and (max-height: 560px) {
+  body {
+    --frame-top: max(12px, env(safe-area-inset-top));
+    --frame-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .foot { flex-direction: row; justify-content: space-between; align-items: flex-end; }
+  /* the buttons in a column in the corner, the lid button on top, 起動する at the bottom by the thumb */
+  .foot .actions { margin-left: auto; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .status { bottom: calc(var(--frame-bottom) + 8px); }
+}
+
+/* a narrow phone: the bar's title smaller and its buttons tighter, so the title and both buttons fit on one line;
+   the footer's three buttons too */
+@media (max-width: 420px) {
+  .title { font-size: 15px; letter-spacing: .04em; }
+  .title .sub { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .btn { padding: 0 11px; letter-spacing: .04em; }
+  .bar-end, .actions { gap: 6px; }
+}
+/* narrower still (a small phone held upright): the open box's three buttons still on one line */
+@media (max-width: 340px) {
+  .actions .btn { padding: 0 8px; letter-spacing: 0; }
+  .actions { gap: 4px; }
+}
+
+/* for screen readers only */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .still { transition: none; }
+  .view { transition: opacity .16s linear; }
+  .view.dip { transition-duration: .12s; }
+  .actions .btn { animation: none; }
+}

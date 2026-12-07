@@ -78,6 +78,11 @@ test('play.html carries the iOS home-screen icon itself, byte for byte', async (
   assert.equal(links[0][1], 'data:image/png;base64,' + icon.toString('base64'));
 });
 
+test('play.html runs js/store.js and then js/power.js in <head>, before the page is first drawn (as index.html does)', () => {
+  const head = html.slice(0, html.indexOf('</head>'));
+  assert.deepEqual([...head.matchAll(/<script data-gs-src="([^"]+)">/g)].map(m => m[1]), ['js/store.js', 'js/power.js']);
+});
+
 test('every inlined script compiles as it stands in the file', () => {
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter(m => !/application\/json/.test(m[1]));
   assert.equal(scripts.length, built.inlined.length);

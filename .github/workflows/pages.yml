@@ -1,6 +1,7 @@
 # Publishes the official play page on GitHub Pages (https://gomidoji.github.io/gun-splash/) on every push to main:
 # tests, builds play.html, and serves it as the site's index.html, with a copy at play.html and its SHA-256, and the
-# web app manifest with its icons (src/manifest.webmanifest, src/icons/).
+# web app manifest with its icons (src/manifest.webmanifest, src/icons/). Beside it: the package page (box.html, which
+# the game's 「はこを みる」 opens) with what it loads, and the manual page it links to.
 #
 # Two jobs, so that the repository's own scripts never run with a token that can write:
 #   build  (read-only)  checks out main, runs npm test and npm run build, packs the site
@@ -52,14 +53,22 @@ jobs:
         run: npm run build
 
       # only the built page goes on the site, with the web app manifest and the icons in src/icons/ (adding the game
-      # to an Android home screen), never the repository's other files
+      # to an Android home screen), and the package page with the files it and the manual load (the fonts with their
+      # licenses, the manual's scripts and the game rules it imports (game.mjs), three.js with its license), never the
+      # repository's other files
       - name: Pack the site
         run: |
-          mkdir -p _site/icons
+          mkdir -p _site/icons _site/fonts _site/js _site/box/tex _site/vendor/three
           cp play.html _site/index.html
           cp play.html _site/play.html
           cp src/manifest.webmanifest _site/manifest.webmanifest
           cp src/icons/*.png _site/icons/
+          cp src/box.html src/manual.html src/manual.css src/game.mjs src/icon.svg _site/
+          cp src/js/*.js _site/js/
+          cp src/box/*.mjs src/box/box.css _site/box/
+          cp src/box/tex/*.png _site/box/tex/
+          cp src/vendor/three/* _site/vendor/three/
+          cp src/fonts/fonts.css src/fonts/*.woff2 src/fonts/*-OFL.txt _site/fonts/
           (cd _site && sha256sum play.html | tee play.html.sha256)
 
       - name: Hand the site to the deploy job

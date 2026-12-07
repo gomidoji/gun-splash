@@ -180,10 +180,11 @@ const outcome = () => (game.winner === null ? 'draw' : game.winner === 0 ? 'win'
 
 // ------------------------------------------------------------------ leaving for the title
 // The app's own routes (toStageSelect, endDemo) reset the match before they go to the title. Others do not know
-// GS.app: settings「タイトルにもどる（リセット）」 (shell.js reset -> GS.go('title', 'boot')), a #title route with
-// ?mock=1. So any GS.go to the title that leaves a match half-run (3-2-1, playing, the demo) drops it first, and
-// Game, GS.app and window.mizutamari.snapshot() no longer report the abandoned round. A decided match ('ended')
-// stays as it was (result -> toTitle).
+// GS.app: settings「タイトル画面からリスタート」 (shell.js reset -> goTitle -> GS.go('title', 'boot')), the start screen's
+// あそぶ (shell.js powerOn -> goTitle; also after settings「スタート画面にもどる」, and for the package page's ?power=1), a
+// #title route with ?mock=1. So any GS.go to the title that leaves a match half-run (3-2-1, playing, the demo) drops
+// it first, and Game, GS.app and window.mizutamari.snapshot() no longer report the abandoned round. A decided match
+// ('ended') stays as it was (result -> toTitle).
 const screenGo = GS.go;
 GS.go = function (id) {
   if (id === 'title' && (app.countdown >= 0 || app.demo || game.state === 'playing')) app.abandonRound();
@@ -197,7 +198,7 @@ const normalViewport = viewportMeta ? viewportMeta.content : '';
 let zoomLocked = false;
 function shouldLockZoom() {
   const c = GS.current;
-  if (c.id !== 'play' || GS.state.manualOpen || GS.state.settingsOpen) return false;
+  if (c.id !== 'play' || GS.state.manualOpen || GS.state.settingsOpen || GS.state.bootOpen) return false;
   const st = String(c.state || '');
   return st !== 'pause' && st !== 'demo' && st.indexOf('end') !== 0;
 }
@@ -226,7 +227,7 @@ window.mizutamari = Object.freeze({ snapshot: () => {
   const inPlay = c.id === 'play';
   return {
     stage: game.stage?.id, difficulty: game.stage?.difficulty,
-    state: game.state, paused: inPlay && (c.state === 'pause' || !!GS.state.manualOpen || !!GS.state.settingsOpen),
+    state: game.state, paused: inPlay && (c.state === 'pause' || !!GS.state.manualOpen || !!GS.state.settingsOpen || !!GS.state.bootOpen),
     countdown: app.countdown, time: game.time, scores: [...game.scores], winner: game.winner, reason: game.reason,
     finaleEndsAt: game.finaleEndsAt, remainingTime: game.remainingTime(),
     zoneOwner: game.zoneOwner, contested: game.contested,

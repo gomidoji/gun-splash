@@ -94,7 +94,9 @@ test('HTML: comments go, inline scripts and styles are stripped, others are left
 
 test('every script in src/ still compiles after stripping, and stripping twice changes nothing', async () => {
   const SRC = new URL('../src/', import.meta.url);
-  const files = (await readdir(SRC, { recursive: true })).map(p => p.split('\\').join('/')).filter(p => /\.(?:js|mjs|css)$/.test(p));
+  // not src/vendor/: other people's code, served as published and never inlined (tests/box.test.mjs checks it byte for byte)
+  const files = (await readdir(SRC, { recursive: true })).map(p => p.split('\\').join('/'))
+    .filter(p => /\.(?:js|mjs|css)$/.test(p) && !p.startsWith('vendor/'));
   assert.ok(files.length > 10);
   for (const name of files) {
     const text = await readFile(new URL(name, SRC), 'utf8');

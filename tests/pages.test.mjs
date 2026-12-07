@@ -54,6 +54,30 @@ test('index.html shows the version in package.json on the start screen', async (
   assert.deepEqual(shown, [pkg.version], `write 復刻版 Ver.${pkg.version} into src/index.html, once`);
 });
 
+test('index.html runs js/store.js and then js/power.js in <head>, before the page is first drawn', async () => {
+  // power.js keeps the start screen and the not yet placed game screen out of sight when the package page's 起動する
+  // opens the game (?power=1): in <body>, after them, it would come too late and they would show for a moment.
+  // style.css hides them while <html> has its class; js/shell.js takes the class off.
+  const html = await page('index.html');
+  const head = html.slice(0, html.indexOf('</head>'));
+  assert.deepEqual([...head.matchAll(/<script\b[^>]*\bsrc="([^"]*)"/g)].map(m => m[1]), ['./js/store.js', './js/power.js']);
+  const read = async name => (await readFile(new URL('../src/' + name, import.meta.url), 'utf8'));
+  assert.match(await read('js/power.js'), /classList\.add\('power-on'\)/);
+  assert.match(await read('style.css'), /^html\.power-on #boot \{ display: none; \}$/m);
+  assert.match(await read('style.css'), /^html\.power-on #stage \{ visibility: hidden; \}$/m);
+  assert.match(await read('js/shell.js'), /classList\.remove\('power-on'\)/);
+});
+
+test('every data-act button of index.html has its action in js/shell.js, and every action its button', async () => {
+  // a click on a button whose action is missing does nothing, with no error (shell.js: `if (!f) return;`)
+  const shell = (await readFile(new URL('../src/js/shell.js', import.meta.url), 'utf8')).replace(/\r\n?/g, '\n');
+  const block = /\n {2}const actions = \{\n([\s\S]*?)\n {2}\};\n/.exec(shell);
+  assert.ok(block, 'const actions = { ... } in js/shell.js');
+  const actions = [...block[1].matchAll(/^ {4}'?([\w-]+)'?:/gm)].map(m => m[1]).sort();
+  const buttons = [...new Set([...(await page('index.html')).matchAll(/\sdata-act="([^"]+)"/g)].map(m => m[1]))].sort();
+  assert.deepEqual(buttons, actions);
+});
+
 test('both pages load js/store.js first: every other script reads saved data and messages through it', async () => {
   for (const name of ['index.html', 'manual.html']) {
     const first = /<script\b[^>]*\bsrc="([^"]*)"/.exec(await page(name));
@@ -81,6 +105,9 @@ test('no script of src/ turns text into markup or code', async () => {
   assert.ok(files.length > 10);
   for (const name of files) {
     if (name === 'js/j16-atlas.js') continue;   // data (tests/fonts.test.mjs holds it to that)
+    // three.js as published (tests/box.test.mjs holds it to its SHA-256): its one sink is DOMParser, in FileLoader for
+    // a "document" response, which box.html never asks for (it loads pictures only, and its policy allows no fetch)
+    if (name.startsWith('vendor/')) continue;
     const lines = (await readFile(new URL(name, SRC), 'utf8')).split('\n');
     lines.forEach((line, i) => assert.doesNotMatch(line, sinks, `${name}:${i + 1}`));
   }
