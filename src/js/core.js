@@ -946,9 +946,10 @@
   };
 
   // ---- map ----------------------------------------------------------------
+  // a stage by id or number (1..5), or a lab stage by id (?lab=<id>, data.js GS.LAB_STAGES); else the first stage
   GS.stage = function (id) {
     const S = GS.STAGES || [];
-    return S.find(s => s.id === id || s.no === id) || S[0] || null;
+    return S.find(s => s.id === id || s.no === id) || (GS.LAB_STAGES || []).find(s => s.id === id) || S[0] || null;
   };
   const mapCache = new Map();
   const TILE16 = [

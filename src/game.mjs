@@ -36,6 +36,9 @@ export const ITEMS = Object.freeze([
 // random); hidden: the chance that a block that does not glow hides an item; relight: seconds after a glowing block
 // breaks until another block, picked at random, starts to glow
 export const ITEM_RULES = Object.freeze({ dashSpeed: 1.5, heal: 50, reach: 12, glow: 2, hidden: .1, relight: 20 });
+// Drops (a stage with pads): an item of a random kind falls on each pad `first` seconds into the match, and again
+// `every` seconds after the one lying there is taken; for the last `warn` seconds the pad shows that one is coming.
+export const DROP_RULES = Object.freeze({ first: 6, every: 12, warn: 3 });
 const weaponById = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
 export const selectedWeapon = a => weaponById(a.weapon);
 // The water a paid shot of weapon `id` (default: a's own) takes from a: nothing while the endless tank (item) lasts.
@@ -131,6 +134,22 @@ export const STAGES = [
     pools:placePools([[210,170,0],[990,550,Math.PI],[600,115,0],[600,605,Math.PI]], [1.7, 3.3], true),
     taps:[[200,290],[1000,430],[400,110],[800,610]]},
 ];
+// Experimental stages, played one at a time with ?lab=<id> (app.mjs): outside the stage select, the unlock order, the
+// title demo and the manual, and a win on one saves nothing. Same rules as the stages above (4 pools, rotational
+// symmetry; tests/stages.test.mjs runs on both lists). A good one moves up into STAGES with its ROM text and manual
+// page.
+export const LAB_STAGES = [
+  // Items fall on two pads above and below the zone (DROP_RULES): hold the zone, or go out for an item. A short wall
+  // on each side of a pad gives cover to whoever goes for it.
+  {id:'drops', name:'おとどけ広場', level:'じっけん', difficulty:2, description:'陣地の上と下のだいに、アイテムが落ちてくる。陣地を守るか、取りに出るか。',
+    obstacles:mirrored([{x:500,y:180,w:50,h:24},{x:500,y:516,w:50,h:24},{x:360,y:250,w:90,h:40},{x:360,y:430,w:90,h:40},
+      {x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80}]),
+    pools:placePools([[210,560,0],[990,160,Math.PI],[380,110,0],[820,610,Math.PI]], [2.9, 1.2], true),
+    taps:[[345,600],[855,120],[560,80],[640,640]], pads:[[600,190],[600,530]]},
+];
+const ALL_STAGES = [...STAGES, ...LAB_STAGES];
+// A stage or lab stage by id (null for any other id).
+export const stageById = id => ALL_STAGES.find(s => s.id === id) || null;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hasWaterShot = a => hasWeaponWater(a, 'normal');
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -260,15 +279,20 @@ function routeLength(a, points) {
   return length;
 }
 const noRoute = () => ({ cost: Infinity, points: [], length: Infinity });
-// Binary min-heap of (cost, index) for the grid planner's Dijkstra.
-function minQueue() {
+// Settles a tie between two places the same way for both teams, as seen from their own side: top to bottom (left to
+// right in a row) for blue, the other way round for orange, which the stages' 180° rotation turns into each other.
+const sideOrder = (team, p, q) => (team ? -1 : 1) * (p.y - q.y || p.x - q.x);
+// Binary min-heap of (cost, index) for the grid planner's Dijkstra. Equal costs come out by rank(index), lowest
+// first, so a tie never depends on the order things were pushed in.
+function minQueue(rank = i => i) {
   const cost = [], index = [];
   const swap = (i, j) => { [cost[i], cost[j]] = [cost[j], cost[i]]; [index[i], index[j]] = [index[j], index[i]]; };
+  const before = (i, j) => cost[i] < cost[j] || cost[i] === cost[j] && rank(index[i]) < rank(index[j]);
   return {
     size: () => cost.length,
     push(c, i) {
       cost.push(c); index.push(i);
-      for (let k = cost.length - 1; k > 0;) { const p = (k - 1) >> 1; if (cost[p] <= cost[k]) break; swap(p, k); k = p; }
+      for (let k = cost.length - 1; k > 0;) { const p = (k - 1) >> 1; if (!before(k, p)) break; swap(p, k); k = p; }
     },
     pop() {
       const top = index[0];
@@ -276,8 +300,8 @@ function minQueue() {
       for (let k = 0; ;) {
         const l = 2 * k + 1, r = l + 1;
         let m = k;
-        if (l < cost.length && cost[l] < cost[m]) m = l;
-        if (r < cost.length && cost[r] < cost[m]) m = r;
+        if (l < cost.length && before(l, m)) m = l;
+        if (r < cost.length && before(r, m)) m = r;
         if (m === k) break;
         swap(m, k); k = m;
       }
@@ -310,7 +334,7 @@ export class Game {
   // profile, no terrain planner) that most tests use. The app always passes a stage id.
   constructor(seed = 1, stageId = null) { this.seed = seed; this.reset(seed, stageId); }
   reset(seed = this.seed, stageId = this.stage?.id ?? null) {
-    this.stage = STAGES.find(s => s.id === stageId) || null;
+    this.stage = stageById(stageId);
     this.aiProfile = this.stage ? AI_LEVELS[this.stage.difficulty] : null;
     // solid: the walls that never break. Sand blocks stand among the obstacles (walking, shots, sight) until they
     // break; then they leave the array in place, so everything holding it sees the change.
@@ -321,6 +345,8 @@ export class Game {
     this.obstacles = this.blocks.length ? [...this.solid, ...this.blocks] : this.solid;
     this.nav = navigation(this.obstacles);
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
+    // dropAt: when the pad's next item lands, null while one lies there
+    this.pads = (this.stage?.pads || []).map(([x, y], id) => ({ id, x, y, dropAt: DROP_RULES.first }));
     this.seed = seed; this.random = randomGenerator(seed);
     this.state = 'ready'; this.time = 0; this.scores = [0, 0]; this.winner = null; this.reason = ''; this.finaleEndsAt = null;
     this.puddles = (this.stage?.pools || PUDDLES).map(p => ({ ...p, water: p.capacity === 100 ? 70 : 180 }));
@@ -357,19 +383,22 @@ export class Game {
     this.initialTotalWater = this.actors.reduce((s, a) => s + a.water, 0) + this.remainingWater();
     this.teamSightings = [new Map(), new Map()];
     this.terrainCosts = [null, null];
-    // Stage AI graph: the cover navigation points, every pool center and four points around the objective. A grid
-    // stage plans on its cells instead (gridPaths).
-    this.terrainGraph = null;
+    // Stage AI graphs, one per team: the cover navigation points, every pool center and four points around the
+    // objective, sorted top to bottom (left to right in a row) for blue and the other way round for orange (sideOrder).
+    // The stage turned 180° onto itself takes node i of the one to node i of the other, so where two routes cost the
+    // same both teams take the same one, as seen from their own side (in one shared order both went for the top one).
+    // A grid stage plans on its cells instead (gridPaths).
+    this.terrainGraphs = null;
     if (this.grid) return;
     const nodes = [...this.nav.NAV, ...this.puddles.map(p => ({ x: p.x, y: p.y })),
       ...[-1, 1].flatMap(x => [-1, 1].map(y => ({ x: ZONE.x + x * 150, y: ZONE.y + y * 150 })))]
-      .filter(p => this.validPosition(p.x, p.y));
-    this.terrainGraph = {
-      nodes,
-      edges: nodes.map(a => nodes
+      .filter(p => this.validPosition(p.x, p.y)).sort((p, q) => sideOrder(0, p, q));
+    this.terrainGraphs = [nodes, [...nodes].reverse()].map(order => ({
+      nodes: order,
+      edges: order.map(a => order
         .map((b, i) => ({ i, d: distance(a, b), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }))
-        .filter(e => e.d > 0 && this.clearPath(a, nodes[e.i], NAV_PADDING)))
-    };
+        .filter(e => e.d > 0 && this.clearPath(a, order[e.i], NAV_PADDING)))
+    }));
   }
   // Cells of a grid stage: -2 closed (a rock, or the arena edge where no body fits), -1 open, else the index of the
   // sand block in it (open once the block breaks).
@@ -415,7 +444,9 @@ export class Game {
     const dig = SAND.dig * (hasWaterShot(a) ? 1 : 2);
     const open = i => cell[i] !== -2, sandAt = i => cell[i] >= 0 && this.blocks[cell[i]].hp > 0;
     const costs = new Float64Array(n).fill(Infinity), previous = new Int16Array(n).fill(-1), done = new Uint8Array(n);
-    const start = cellOf(a), queue = minQueue();
+    // orange takes the cells and the neighbours in the opposite order (cell i turned 180° is cell n-1-i), so equal
+    // routes are settled the same way for both teams (see the terrain graphs)
+    const start = cellOf(a), queue = minQueue(a.team ? i => n - 1 - i : i => i), steps = a.team ? [1, 0, -1] : [-1, 0, 1];
     costs[start] = 0;
     queue.push(0, start);
     while (queue.size()) {
@@ -423,7 +454,7 @@ export class Game {
       if (done[u]) continue;
       done[u] = 1;
       const uc = u % cols, ur = (u - uc) / cols;
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      for (const dr of steps) for (const dc of steps) {
         const c = uc + dc, r = ur + dr, v = r * cols + c;
         if ((!dc && !dr) || c < 0 || r < 0 || c >= cols || r >= rows || done[v] || !open(v)) continue;
         // a diagonal step only between two open, dug cells: no squeezing past a corner, no digging on the slant
@@ -503,7 +534,7 @@ export class Game {
   }
   terrainPaths(a, threats, allies = [], urgent = false) {
     if (this.grid) return this.gridPaths(a, threats, allies, urgent);
-    const { nodes, edges } = this.terrainGraph;
+    const { nodes, edges } = this.terrainGraphs[a.team];
     // Edge risk and mud are cached per team for .7 s, or until the known threats change (who, 30 px cell, charging).
     const signature = threatSignature(threats);
     let cache = this.terrainCosts[a.team];
@@ -873,7 +904,8 @@ export class Game {
     const { a, ai, allies, threats, anchor, urgent, retreat } = ctx;
     ai.refill = false;
     const flankers = [a, ...allies].filter(b => !b.human && b !== anchor && !b.ai.refill).sort((b, c) => b.id - c.id);
-    const lane = flankers.indexOf(a) % 2 === 0 ? -1 : 1;
+    // the first flanker above the zone for blue, below it for orange: the stages' 180° rotation of the same plan
+    const lane = (flankers.indexOf(a) % 2 === 0 ? -1 : 1) * (a.team ? -1 : 1);
     ai.goal = { id: 'zone', x: ZONE.x + (a.team ? 1 : -1) * (anchor === a ? 18 : 40),
       y: ZONE.y + (anchor === a ? 0 : lane * 43) };
     if (this.stage && !urgent && !retreat) ai.goal = this.terrainObjective(a, threats, allies, anchor, paths, ai.goal);
@@ -882,7 +914,7 @@ export class Game {
       const escapes = [...this.puddles.filter(p => p.water >= 5), ...this.nav.NAV]
         .filter(p => distance(a, p) > 35 && !threats.some(b => distance(b, p) < 240 && this.clearPath(b, p)))
         .map(p => ({ p, cost: (paths ? paths.to(p).cost : distance(a, p)) + (p.water ? 0 : 160) }))
-        .filter(o => Number.isFinite(o.cost)).sort((b, c) => b.cost - c.cost).map(o => o.p);
+        .filter(o => Number.isFinite(o.cost)).sort((b, c) => b.cost - c.cost || sideOrder(a.team, b.p, c.p)).map(o => o.p);
       if (escapes[0]) ai.goal = { id: 'retreat', x: escapes[0].x, y: escapes[0].y };
     }
   }
@@ -1090,7 +1122,8 @@ export class Game {
       ai.aimTime = 0;
       ai.aimTarget = null;
       if (a.weapon === 'long') a.weapon = 'normal';
-      if (len > 6) aim = Math.atan2(my, mx);
+      // (stopping at a pump leaves no direction: the aim stays where it was, not east for both teams)
+      if (len > 6 && (mx || my)) aim = Math.atan2(my, mx);
     }
     if (liningUp) {
       if (a.charge <= 0) {
@@ -1129,7 +1162,8 @@ export class Game {
     const { a, ai, profile } = ctx;
     let { mx, my, shoot } = ctx;
     if (profile) {
-      const firingWindow = (this.time + a.id * .31) % (profile.burst + profile.rest) < profile.burst;
+      // by role, so both teams keep the same rhythm (by id, the orange bots ran a fixed offset behind the blue ones)
+      const firingWindow = (this.time + a.role * .31) % (profile.burst + profile.rest) < profile.burst;
       if (this.time < (ai.reactionUntil || 0) || (a.weapon !== 'long' && !firingWindow)) shoot = false;
       // Let the player discover the water and join the first exchange before pressure arrives.
       if (this.stage.difficulty === 0 && a.team === 1 && this.time < 4) {
@@ -1205,25 +1239,32 @@ export class Game {
     this.refillFromPuddles(live, dt);
     this.collectItems(live);
     if (this.relightAt.length) this.relightBlocks();
+    if (this.pads.length) this.dropItems();
     this.advanceBullets(dt);
     // Hits during bullet travel can defeat actors, so ownership is resolved again before scoring.
     this.updateZonePresence();
     this.scoreZone(dt);
     this.checkEnd();
   }
-  // In actor order: tick timers, read the control (player input or botControl), charge and move. Standing still
-  // within reach of a usable, unoccupied faucet walks the actor onto its operating position instead of firing.
+  // Tick every actor's timers (its shot cooldowns once it has moved), then read every control (player input or
+  // botControl), then charge and move each in actor order: every bot decides from where everyone stood at the start
+  // of the step, so the team moved first does not show the other its new position (bots of the team moved second
+  // used to aim and dodge a step ahead). Standing still within reach of a usable, unoccupied faucet walks the actor
+  // onto its operating position instead of firing.
   moveActors(dt, input) {
-    for (const a of this.actors) {
-      if (!a.alive) continue;
+    const live = this.actors.filter(a => a.alive);
+    for (const a of live) {
       a.recoil = Math.max(0, a.recoil - dt);
       a.flinch = Math.max(0, a.flinch - dt);
       a.fireLock = Math.max(0, a.fireLock - dt);
       a.flinchGuard = Math.max(0, a.flinchGuard - dt);
       for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] = Math.max(0, a.buffs[k] - dt);
-      // the player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
-      const control = a.human ? { x: finite(input.x), y: finite(input.y), aim: Number.isFinite(input.aim) ? input.aim : a.aim, shoot: !!input.shoot }
-        : this.botControl(a, dt);
+    }
+    // the player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
+    const controls = live.map(a => a.human ? { x: finite(input.x), y: finite(input.y), aim: Number.isFinite(input.aim) ? input.aim : a.aim, shoot: !!input.shoot }
+      : this.botControl(a, dt));
+    live.forEach((a, i) => {
+      const control = controls[i];
       const tap = Math.hypot(control.x, control.y) < 1e-8 ? this.tapInReach(a) : null;
       a.tapId = null;
       a.aim = control.aim;
@@ -1246,7 +1287,7 @@ export class Game {
       a.vy = (a.y - old.y) / dt;
       a.cooldown = Math.max(0, a.cooldown - dt);
       for (const id of Object.keys(a.weaponCooldowns)) a.weaponCooldowns[id] = Math.max(0, a.weaponCooldowns[id] - dt);
-    }
+    });
   }
   // Resolve body overlap without pushing an actor through a cover.
   separateBodies(live) {
@@ -1491,6 +1532,18 @@ export class Game {
       this.relightAt.shift();
       const o = this.lightBlock();
       if (o) this.effects.push({ kind: 'glow', ...centerOf(o), life: .5 });
+    }
+  }
+  // Each pad drops an item when its time comes; the next one is due `every` seconds after that item is taken.
+  dropItems() {
+    for (const p of this.pads) {
+      if (p.dropAt === null) {
+        if (!this.items.some(it => it.pad === p.id)) p.dropAt = this.time + DROP_RULES.every;
+      } else if (this.time >= p.dropAt - 1e-9) {
+        this.items.push({ id: this.nextItem++, kind: this.randomItem(), x: p.x, y: p.y, pad: p.id });
+        this.effects.push({ kind: 'glow', x: p.x, y: p.y, life: .5 });
+        p.dropAt = null;
+      }
     }
   }
   // Walking over an item takes it (the nearest living actor in reach, the first in actor order on a tie). The list

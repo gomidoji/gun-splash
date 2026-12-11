@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Game, STAGES, AI_LEVELS, CONFIG, ZONE, distance, longRayEnd, insidePuddle, puddleOutline, segmentRect,
+  Game, STAGES, LAB_STAGES, AI_LEVELS, CONFIG, ZONE, distance, longRayEnd, insidePuddle, puddleOutline, segmentRect,
 } from '../src/game.mjs';
 import { conserved, floodFill } from './helpers.mjs';
 
-for (const stage of STAGES) {
+// the regular stages and the lab stages (?lab=<id>), held to the same rules
+const ALL_STAGES = [...STAGES, ...LAB_STAGES];
+
+for (const stage of ALL_STAGES) {
   test(`${stage.id}: symmetric geometry and connected supply / objective routes`, () => {
     const g = new Game(20, stage.id);
     for (const o of g.obstacles) {
@@ -95,7 +98,7 @@ test('tutorial naturally refills the forward path and gives the opening exchange
   assert.ok(AI_LEVELS[0].rest > AI_LEVELS[3].rest);
 });
 test('stage difficulty changes tactics and reaction without changing actor or weapon power', () => {
-  for (const stage of STAGES) {
+  for (const stage of ALL_STAGES) {
     const g = new Game(4, stage.id);
     assert.equal(g.aiProfile, AI_LEVELS[stage.difficulty]);
     assert.ok(g.actors.every(a => a.hp === 100 && a.water === 50));

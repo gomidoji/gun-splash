@@ -1,0 +1,116 @@
+// The lab stages (game.mjs LAB_STAGES, played on their own with ?lab=<id>): kept out of the regular list, found by id,
+// given ROM text that fits, and never able to change the saved progress. Their geometry and full rounds are checked
+// with the regular stages in stages.test.mjs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import * as rules from '../src/game.mjs';
+import { romChars, romWidth } from '../fonts.mjs';
+
+const { Game, STAGES, LAB_STAGES, AI_LEVELS, stageById } = rules;
+
+test('the regular stages stay the five of the stage select, in their unlock order', () => {
+  assert.deepEqual(STAGES.map(s => s.id), ['tutorial', 'lanes', 'alleys', 'maze', 'special']);
+});
+
+test('lab stages: their own ids, not special, found by id', () => {
+  assert.ok(LAB_STAGES.length > 0);
+  const ids = LAB_STAGES.map(s => s.id);
+  assert.equal(new Set([...ids, ...STAGES.map(s => s.id)]).size, ids.length + STAGES.length, 'ids are unique');
+  for (const s of LAB_STAGES) {
+    assert.match(s.id, /^[a-z][a-z0-9-]{1,23}$/, 'an id that reads well in a URL');
+    assert.ok(!s.special, `${s.id} is not marked special (that is the fifth stage's)`);
+    const g = new Game(1, s.id);
+    assert.equal(g.stage, s);
+    assert.equal(g.aiProfile, AI_LEVELS[s.difficulty]);
+    g.reset(2);
+    assert.equal(g.stage, s, 'a reset keeps the lab stage');
+  }
+  for (const s of [...STAGES, ...LAB_STAGES]) assert.equal(stageById(s.id), s);
+  for (const id of ['nope', 'constructor', '__proto__', 'toString', '', null, undefined, 1]) assert.equal(stageById(id), null, String(id));
+});
+
+// A line of ROM text (`where` names it in the messages): the ROM can show every character of it but the spaces, and it
+// fits in 224 px.
+async function fitsRom(line, where) {
+  const shown = [...line].filter(ch => ch !== ' ').join('');
+  assert.equal(await romChars(line), shown, `${where}: the ROM can show every character of ${line}`);
+  assert.ok([...line].reduce((w, ch) => w + romWidth(ch), 0) <= 224, `${where}: ${line} fits in 224 px`);
+}
+
+test('data.js converts the lab stages apart from GS.STAGES, with ROM text that fits the screen', async () => {
+  const errors = [], warnings = [];
+  const GS = {
+    DEBUG: true, isReady: () => true, whenReady() {}, clearMapCaches() {}, shell: { toast() {} },
+    warnOnce: (key, ...msg) => warnings.push(msg.join(' ')),
+  };
+  const context = vm.createContext({ window: { GS }, console: { error: (...m) => errors.push(m.join(' ')), warn() {}, log() {} } });
+  vm.runInContext(readFileSync(new URL('../src/js/data.js', import.meta.url), 'utf8'), context, { filename: 'data.js' });
+  GS.setGameData(rules);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, [], 'pool names match the map');
+  assert.deepEqual(GS.STAGES.map(s => s.id), STAGES.map(s => s.id), 'GS.STAGES holds the regular stages only');
+  assert.deepEqual(GS.LAB_STAGES.map(s => s.id), LAB_STAGES.map(s => s.id));
+  for (const [i, st] of GS.LAB_STAGES.entries()) {
+    assert.deepEqual([st.lab, st.special, st.no, st.tag, st.short], [true, false, null, `LAB ${i + 1}`, `L${i + 1}`]);
+    assert.equal(st.pools.length, 4);
+    for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
+    assert.equal(st.descRom.length, 3);
+  }
+});
+
+// app.mjs in a stand-in page: `search` is the URL's query. Returns GS.app, every savePrefs call (saved) and every
+// GS.go call (went). Each call loads a fresh copy of the module.
+let pages = 0;
+async function loadApp(search) {
+  const saved = [], went = [];
+  const GS = {
+    PROGRESS_KEY: 'gs-progress-v1', loadProgress: () => 1, savePrefs: (key, value) => saved.push([key, value]),
+    installApp(app) { GS.app = app; }, go: (...args) => went.push(args), current: {}, state: {},
+  };
+  Object.assign(globalThis, {
+    window: { GS, addEventListener() {} }, location: { search }, requestAnimationFrame() {},
+    document: { querySelector: () => null, addEventListener() {}, documentElement: { classList: { toggle() {} } } },
+  });
+  await import(new URL(`../src/app.mjs?page=${++pages}`, import.meta.url));
+  return { app: GS.app, saved, went };
+}
+const win = app => { Object.assign(app.game, { state: 'ended', winner: 0 }); return app.recordResult(); };
+
+test('app.mjs: ?lab=<id> opens on the card of that stage, and a win on it saves nothing and opens nothing', async () => {
+  const { app, saved, went } = await loadApp('?lab=drops');
+  assert.equal(app.labStage, 'drops');
+  assert.ok(app.showLab());
+  assert.deepEqual(went.at(-1).slice(0, 2), ['title', 'lab']);
+  assert.equal(app.game.stage.id, 'drops');
+  app.startRound('drops');   // the card's あそぶ
+  assert.equal(app.game.stage.id, 'drops');
+  assert.deepEqual(went.at(-1).slice(0, 2), ['play', 'countdown']);
+  assert.equal(win(app), 'win');
+  assert.deepEqual(saved, [], 'the progress is not saved');
+  assert.equal(app.resultSnapshot().opened, null);
+  assert.ok(!app.stageOpen('lanes') && !app.stageOpen('drops'));
+  app.retry();
+  assert.equal(app.game.stage.id, 'drops', 'もういちど stays on the lab stage');
+  // the stage select (pause / result) goes back to the card, the title menu's ゲームスタート to the regular stages
+  app.toStageSelect();
+  assert.deepEqual(went.at(-1).slice(0, 2), ['title', 'lab']);
+  assert.equal(app.game.stage.id, 'drops');
+  assert.equal(app.stageToShow(), 'tutorial');
+  app.startRound('lanes');
+  app.toStageSelect();
+  assert.deepEqual(went.at(-1).slice(0, 2), ['title', 'stage2'], 'after a regular match, the stage select as before');
+});
+
+test('app.mjs: without a lab stage (or with an unknown id) nothing changes, and a win still opens the next stage', async () => {
+  for (const search of ['', '?lab=nope', '?lab=__proto__', '?lab=tutorial']) {
+    const { app, saved } = await loadApp(search);
+    assert.equal(app.labStage, null, search);
+    assert.equal(app.showLab(), false, search);
+    app.startRound('tutorial');
+    assert.equal(win(app), 'win');
+    assert.deepEqual(saved, [['gs-progress-v1', { opened: 2 }]], search);
+    assert.ok(app.stageOpen('lanes'));
+  }
+});

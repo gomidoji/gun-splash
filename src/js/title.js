@@ -1,6 +1,7 @@
 /* ガン・スプラッシュ 復刻版 — title screens
  * States: boot (company logo), opening (perspective flyover of the courtyard + 4 captions), title (PUSH),
- * menu, option, stage1..stage5 (stage select; stage5 = the special stage: TV static and ？？？ until it is open).
+ * menu, option, stage1..stage5 (stage select; stage5 = the special stage: TV static and ？？？ until it is open),
+ * lab (the card of the ?lab=<id> stage, where a link to it opens: あそぶ / せつめいしょ).
  * Also exposes GS.screens.title.logoCanvas / LOGO_BOX for the manual cover.
  * Plain classic script; everything is drawn into GS.layers with palette colours only.
  * Stage data (GS.STAGES / GS.RULES) is converted from game.mjs by data.js. With the real game (GS.app.live)
@@ -811,10 +812,12 @@
   }
   // the unveil (frames of the state): static as before, then it dissolves off the map; the name shows when it is gone
   const UNVEIL = { hold: 40, fade: 60 };
-  // unveil: frames since the page opened when it unveils the special stage, else -1
-  function drawStage(L, n, f, mosaic, locked, unveil = -1) {
-    const st = stageAt(n); if (!st) return;
-    const secret = locked && st.special, unveiling = unveil >= 0 && unveil < UNVEIL.hold + UNVEIL.fade, hide = secret || unveiling;
+  // A stage's card, as the stage select shows it: the map in its frame, tag, name, level, CPU, the description and
+  // the line at y180 (rule). o: { banner, locked (greyed, まだあそべない), secret (static, ？？？), unveil (frames since
+  // the page opened when it unveils the special stage, else -1), mosaic (the switch-in) }.
+  function drawCard(L, st, f, rule, o) {
+    const { banner = 'STAGE SELECT', locked = false, secret = false, unveil = -1, mosaic = 1 } = o || {};
+    const unveiling = unveil >= 0 && unveil < UNVEIL.hold + UNVEIL.fade, hide = secret || unveiling;
     GS.menuGround(L, f); L.bg2.clearRect(14, 34, 124, 76);   // a hole in bg2 for the map on bg1 (the frame: x14..137 y34..109)
     if (secret) drawStatic(L.bg1, MAP.x, MAP.y, f, 0);
     else {
@@ -832,7 +835,7 @@
       GS.text8(L.hud, '◀', 128, 68, { set: 'H2', style: 'outline' });
     }
     // texts
-    GS.banner(L.hud, 'STAGE SELECT', 32, 8, { set: 'H0' });
+    GS.banner(L.hud, banner, 32, 8, { set: 'H0' });
     GS.text8(L.hud, st.tag, 144, 36, { set: st.tagSet });
     GS.text16(L.hud, hide ? SECRET : st.nameRom[0], 144, 48);
     if (!hide) GS.text16(L.hud, st.nameRom[1], 144, 64);
@@ -841,8 +844,32 @@
     for (let i = 0; i < STARS; i++) GS.text8(L.hud, i < st.cpu ? '★' : '☆', 176 + i * 8, 100, { set: i < st.cpu ? 'H3' : 'H0' });
     GS.win(L.hud, 8, 116, 240, 60); // y116..175, off the 8px grid on purpose
     (hide ? [SECRET] : st.descRom).forEach((s, i) => GS.text16(L.hud, s, 16, 122 + i * 16));
-    GS.text16(L.hud, locked ? unlockHint(n) : ruleLine(), 128, 180, { set: 'H3', align: 'center' });
+    GS.text16(L.hud, rule, 128, 180, { set: 'H3', align: 'center' });
+  }
+  // the stage select's page n; unveil: frames since the page opened when it unveils the special stage, else -1
+  function drawStage(L, n, f, mosaic, locked, unveil = -1) {
+    const st = stageAt(n); if (!st) return;
+    drawCard(L, st, f, locked ? unlockHint(n) : ruleLine(), { locked, secret: locked && st.special, unveil, mosaic });
     GS.text8(L.hud, '◀ ' + n + '/' + stageCount() + ' ▶', 128, 200, { align: 'center' });
+  }
+  // The lab card (?lab=<id>): that stage alone, あそぶ and せつめいしょ in place of the page number.
+  const LAB_ITEMS = [
+    { id: 'play', label: 'あそぶ', x: 64, y: 200, cx: 48 },
+    { id: 'manual', label: 'せつめいしょ', x: 136, y: 200, cx: 120 },
+  ];
+  function newLabMenu() { return GS.menu({ items: LAB_ITEMS.map(o => Object.assign({}, o)), cols: 2 }); }
+  // live: the page's lab stage (GS.app.labStage); mock and stills: the first one
+  function labStage() {
+    const all = GS.LAB_STAGES || [], id = live() ? GS.app.labStage : null;
+    return all.find(s => s.id === id) || all[0] || null;
+  }
+  function drawLab(L, st, m, f, t) {
+    if (!st) return;
+    drawCard(L, st, f, ruleLine(), { banner: 'LAB STAGE' });
+    m.draw(L.hud, t);
+  }
+  function sayLab(st) {
+    if (st) GS.shell.say('じっけんステージ ' + st.tag + ' ' + st.name + ' CPUの つよさ ' + st.cpu + '／' + STARS + ' ' + st.descRom.join(' '), { sub: false });
   }
 
   // =====================================================================
@@ -864,10 +891,12 @@
   function sceneT(t) { return S.params.complete ? t + 56 : t; }
   function glintOf() { if (glintClock < 0 || reduced()) return null; const p = glintClock % 240; return p < 24 ? p / 23 : null; }
 
+  // the stage on screen: the lab card's, or the stage select's page
+  const shownStage = () => (S.st === 'lab' ? S.lab : stageAt(S.n));
   function sortie() {
-    const st = stageAt(S.n);
+    const st = shownStage();
     if (!st) { GS.sfx('buzz'); GS.warnOnce('title:nostage', 'stage', S.n, 'has no data (GS.STAGES)'); return; }
-    if (stageLocked(S.n)) { GS.sfx('buzz'); GS.shell.say(lockedSay(S.n), { sub: false }); return; }
+    if (S.st !== 'lab' && stageLocked(S.n)) { GS.sfx('buzz'); GS.shell.say(lockedSay(S.n), { sub: false }); return; }
     S.busy = true; S.sortie = { black: null, done: false };
     GS.sfx('start');
     if (GS.bgm) GS.bgm.stop(40);   // the stage select music fades with the iris (32f) and the black (8f)
@@ -877,10 +906,19 @@
   // params.live); mock: the scripted countdown.
   function goPlay() {
     if (S.sortie) S.sortie.done = true;
-    const st = stageAt(S.n); if (!st) return;
+    const st = shownStage(); if (!st) return;
     if (live()) { GS.app.startRound(st.id); return; }
     GS.go('play', 'countdown');
   }
+  // each frame of a sortie (stage select, lab card): counts the black frames after the iris, then goPlay. true while
+  // there is one: the screen then takes no input
+  function stepSortie() {
+    if (!S.sortie) return false;
+    if (!S.sortie.done && S.sortie.black != null && ++S.sortie.black >= 8) goPlay();
+    return true;
+  }
+  // せつめいしょ (menu, lab card): the manual at its cover
+  function openManual() { GS.sfx('ok'); if (live()) GS.app.openManual('cover1'); else GS.shell.openManual('cover1'); }
   // the stage the menu's ゲームスタート opens: GS.app.stageToShow() (live: the stage a win just opened, else the
   // selected one) or the last one shown (mock)
   function startStageNo() {
@@ -926,11 +964,11 @@
 
   const def = {
     title: 'タイトル',
-    states: ['boot', 'opening', 'title', 'menu', 'option', 'stage1', 'stage2', 'stage3', 'stage4', 'stage5'],
+    states: ['boot', 'opening', 'title', 'menu', 'option', 'stage1', 'stage2', 'stage3', 'stage4', 'stage5', 'lab'],
     labels: {
       boot: '会社ロゴ', opening: 'オープニング', title: 'タイトル（PUSH）', menu: 'メニュー', option: 'オプション',
       stage1: 'ステージ選択 1', stage2: 'ステージ選択 2', stage3: 'ステージ選択 3', stage4: 'ステージ選択 4',
-      stage5: 'ステージ選択 スペシャル',
+      stage5: 'ステージ選択 スペシャル', lab: 'じっけんステージ',
     },
     LOGO_BOX,
     logoCanvas,
@@ -956,6 +994,12 @@
       }
       if (st === 'option') {
         S.m = newOptMenu(params.index); syncOptLabels(S.m);
+        if (params.fade) GS.transition('fadeIn', { frames: 16 });
+        return;
+      }
+      if (st === 'lab') {
+        S.lab = labStage(); S.m = newLabMenu();
+        sayLab(S.lab);
         if (params.fade) GS.transition('fadeIn', { frames: 16 });
         return;
       }
@@ -1023,7 +1067,7 @@
           if (S.busy || t < S.openT + 6) return;
           const id = S.m.update(input);
           if (id === 'start') { GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(), { fade: true })); }
-          else if (id === 'manual') { GS.sfx('ok'); if (live()) GS.app.openManual('cover1'); else GS.shell.openManual('cover1'); }
+          else if (id === 'manual') openManual();
           else if (id === 'option') { GS.sfx('ok'); fadeThen(16, () => GS.go('title', 'option', { fade: true })); }
           else if (input.pressed('back')) { GS.sfx('back'); S.closeT = t; S.busy = true; }
           return;
@@ -1072,11 +1116,18 @@
           syncOptLabels(m);
           return;
         }
+        case 'lab': {
+          if (stepSortie() || S.busy) return;
+          const id = S.m.update(input);
+          if (id === 'play' || input.hit(14, 34, 124, 76) === 'tap') sortie();
+          else if (id === 'manual') openManual();
+          else if (input.pressed('back')) { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true })); }
+          return;
+        }
         default: { // stage1..5
           if (S.unveil && t === UNVEIL.hold) GS.sfx('drop');                 // the static starts to clear
           if (S.unveil && t === UNVEIL.hold + UNVEIL.fade) GS.sfx('line');   // the map and the name are there
-          if (S.sortie) { if (!S.sortie.done && S.sortie.black != null && ++S.sortie.black >= 8) goPlay(); return; }
-          if (S.busy) return;
+          if (stepSortie() || S.busy) return;
           let d = 0;
           if (input.pressed('left') || input.pressed('up')) d = -1;
           else if (input.pressed('right') || input.pressed('down')) d = 1;
@@ -1112,6 +1163,7 @@
           return;
         }
         case 'option': drawOption(L, S.m, t, f); return;
+        case 'lab': drawLab(L, S.lab, S.m, f, t); return;
         default:
           if (S.n) drawStage(L, S.n, f, S.params.switched && !reduced() && t < 8 ? 8 - t : 1, stageLocked(S.n), S.unveil ? t : -1);
       }
@@ -1129,17 +1181,18 @@
           try { drawOption(L, newOptMenu(0), 0, 0); } finally { testIdx = keep; }
           return;
         }
+        case 'lab': drawLab(L, labStage(), newLabMenu(), 0, 0); return;
         default: drawStage(L, clamp(+String(st).replace('stage', '') || 1, 1, stageCount()), 0, 1, false);   // every stage open
       }
     },
 
     // BGM (js/bgm.js): the company logo is silent; BGM 01 from the story opening through title, menu and option
-    // (it goes on across them); BGM 02 on stage select (switching stages keeps it going)
-    bgm(st) { return st === 'boot' ? null : /^stage\d$/.test(st) ? 'select' : 'title'; },
+    // (it goes on across them); BGM 02 on stage select (switching stages keeps it going) and the lab card
+    bgm(st) { return st === 'boot' ? null : /^stage\d$/.test(st) || st === 'lab' ? 'select' : 'title'; },
 
     deck(st) {
       if (st === 'boot' || st === 'opening') return { type: 'none' };
-      if (st === 'title' || st === 'menu' || st === 'option') return { type: 'menu' };
+      if (st === 'title' || st === 'menu' || st === 'option' || st === 'lab') return { type: 'menu' };
       return { type: 'stage' };
     },
     legend(st) {
@@ -1148,6 +1201,7 @@
         case 'title': return { pc: 'Enter：スタート', touch: 'がめんを タッチしてね' };
         case 'menu': return { pc: 'Enter：けってい ／ ↑↓：えらぶ ／ Esc：もどる', touch: '下のボタンで えらんでね' };
         case 'option': return { pc: '↑↓：えらぶ ／ ←→：かえる ／ Enter：けってい ／ Esc：もどる', touch: '下のボタンで えらんでね（サウンドテストは タップで つぎへ）' };
+        case 'lab': return { pc: '←→：えらぶ ／ Enter：けってい ／ Esc：タイトルへ', touch: '下のボタンで えらんでね' };
         default: return { pc: '←→：ステージ ／ Enter：しゅつげき ／ Esc：もどる', touch: '◀ ▶ で えらんで しゅつげき!' };
       }
     },

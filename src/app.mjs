@@ -13,7 +13,7 @@
 import * as rules from './game.mjs';
 import { AimAssist } from './aim.mjs';
 
-const { Game, STAGES } = rules;
+const { Game, STAGES, LAB_STAGES } = rules;
 
 const GS = window.GS;
 if (!GS || typeof GS.installApp !== 'function') throw new Error('[app] js/core.js (boot gate) is not loaded');
@@ -29,6 +29,13 @@ const stageNo = id => Math.max(1, STAGE_IDS.indexOf(id) + 1);          // 1..5 (
 // the title demo shows the regular stages only: the special one stays a secret
 const DEMO_IDS = STAGES.filter(s => !s.special).map(s => s.id);
 const validStage = id => STAGE_IDS.indexOf(id) >= 0;
+// ?lab=<id>: an experimental stage (game.mjs LAB_STAGES). The page opens on its card (title.js 'lab': shell.js asks
+// showLab, without the start screen), whose あそぶ starts a match on it; retry stays on it and the stage select (pause,
+// result) comes back to the card. It is not in the stage select or the unlock order, and its wins are not saved. An id
+// that is not a lab stage is ignored (shell.js says so and goes to the title as usual).
+const LAB_IDS = LAB_STAGES.map(s => s.id);
+const validLab = id => LAB_IDS.indexOf(id) >= 0;
+const LAB = validLab(query.get('lab')) ? query.get('lab') : null;
 
 // ------------------------------------------------------------------ stage progress (saved in this browser)
 // The stages open in order: at first only the first one, and a win on the last open stage opens the next (a win on
@@ -40,10 +47,11 @@ let opened = GS.loadProgress(STAGE_IDS.length);   // open stages
 let openedNow = null;    // the stage this round's win opened (the result says so)
 let newStage = null;     // the same, until the stage select first opens on it
 let unveil = null;       // the special stage, once opened, until the stage select has shown it (its static clears)
-const stageOpen = id => UNLOCK_ALL || stageNo(id) <= opened;
+const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened);
 const saveProgress = () => GS.savePrefs(GS.PROGRESS_KEY, { opened });
 function openAfter(id) {
-  if (UNLOCK_ALL || stageNo(id) !== opened || opened >= STAGE_IDS.length) return;
+  // stageNo reads any other id as stage 1: a lab stage must never open the next stage
+  if (UNLOCK_ALL || !validStage(id) || stageNo(id) !== opened || opened >= STAGE_IDS.length) return;
   opened++; saveProgress();
   openedNow = newStage = STAGE_IDS[opened - 1];
   if (STAGES[opened - 1].special) unveil = newStage;
@@ -52,6 +60,7 @@ function openAfter(id) {
 const game = new Game(newSeed(), 'tutorial');
 const aimAssist = new AimAssist();
 let demoStage = -1;
+let lastRegular = 'tutorial';   // the regular stage the stage select opens on while the lab stage is selected (ゲームスタート)
 
 // Fresh match on the given stage. autopilot: actor 0 is driven by botControl too (demo / ?auto=1;
 // see tests/autopilot.test.mjs).
@@ -71,13 +80,18 @@ function startLiveMatch(stageId, demo) {
   resetGame(stageId, demo || AUTO);
   GS.go('play', demo ? 'demo' : 'countdown', { live: true });
 }
+// showLab / toStageSelect: an idle match on the lab stage, then its card (title.js 'lab')
+function goLabCard() {
+  resetGame(LAB, false);
+  GS.go('title', 'lab', { fade: true });
+}
 
 const app = {
   live: true,
   game,                         // the Game instance (screens only read it)
   rules,                        // game.mjs module namespace: CONFIG, STAGES, WEAPONS, ZONE, OBSTACLES, puddleOutline, ...
   aimAssist,                    // aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
-  selectedStage: 'tutorial',    // 'tutorial' | 'lanes' | 'alleys' | 'maze' | 'special'
+  selectedStage: 'tutorial',    // 'tutorial' | 'lanes' | 'alleys' | 'maze' | 'special', or a lab stage's id
   session: { record: [] },      // results of this run: 'win' | 'lose' | 'draw' (not saved)
   round: 0,                     // ++ on every reset of the match (see resetGame)
   recorded: false,              // session.record already has this round
@@ -86,10 +100,11 @@ const app = {
   auto: AUTO,
   seed: SEED,
   stageNo,
+  labStage: LAB,                // the page's lab stage id (?lab=<id>), or null
 
-  // ステージ選択「しゅつげき」 -> play countdown -> real match
+  // ステージ選択「しゅつげき」, the lab card's あそぶ -> play countdown -> real match
   startRound(stageId) {
-    if (validStage(stageId)) app.selectedStage = stageId;
+    if (validStage(stageId) || (LAB && stageId === LAB)) app.selectedStage = stageId;
     // js/play.js (live path): 3-2-1-GO, game.start() at GO, game.update(1/60, input) in its fixed 60 fps update,
     // then the decision banner, recordResult() and result/<outcome>-1 with params.live.
     startLiveMatch(app.selectedStage, false);
@@ -98,9 +113,11 @@ const app = {
   retry() {
     startLiveMatch(app.selectedStage, false);
   },
-  // pause「ステージ選択」/ result menu: stage select showing the selected stage (or the one a win just opened)
+  // pause「ステージ選択」/ result menu: stage select showing the selected stage (or the one a win just opened); after a
+  // match on the lab stage, its card
   toStageSelect() {
     app.demo = false;
+    if (LAB && app.selectedStage === LAB) { goLabCard(); return; }
     const id = app.stageToShow();
     resetGame(id, false);
     GS.go('title', 'stage' + stageNo(id), { fade: true });
@@ -111,11 +128,21 @@ const app = {
   stageOpen,
   stageToShow() {
     if (newStage) { app.selectedStage = newStage; newStage = null; }
+    if (!validStage(app.selectedStage)) app.selectedStage = lastRegular;
     return app.selectedStage;
   },
   resetProgress() {
     opened = 1; newStage = null; unveil = null;
     saveProgress();
+  },
+  // The way into the ?lab=<id> stage as the page starts: its card (title.js 'lab'), the lab stage selected. false when
+  // the page has no lab stage.
+  showLab() {
+    if (!LAB) return false;
+    if (validStage(app.selectedStage)) lastRegular = app.selectedStage;   // the stage select comes back to it
+    app.selectedStage = LAB;
+    goLabCard();
+    return true;
   },
   // title.js: true once, when the stage select first shows the special stage after the win that opened it
   takeUnveil(id) {
@@ -181,8 +208,9 @@ const outcome = () => (game.winner === null ? 'draw' : game.winner === 0 ? 'win'
 // ------------------------------------------------------------------ leaving for the title
 // The app's own routes (toStageSelect, endDemo) reset the match before they go to the title. Others do not know
 // GS.app: settings「タイトル画面からリスタート」 (shell.js reset -> goTitle -> GS.go('title', 'boot')), the start screen's
-// あそぶ (shell.js powerOn -> goTitle; also after settings「スタート画面にもどる」, and for the package page's ?power=1), a
-// #title route with ?mock=1. So any GS.go to the title that leaves a match half-run (3-2-1, playing, the demo) drops
+// あそぶ (shell.js powerOn -> enterGame -> goTitle; also after settings「スタート画面にもどる」, and for the package page's
+// ?power=1; with ?lab=<id> enterGame asks showLab instead, which resets the match itself), a #title
+// route with ?mock=1. So any GS.go to the title that leaves a match half-run (3-2-1, playing, the demo) drops
 // it first, and Game, GS.app and window.mizutamari.snapshot() no longer report the abandoned round. A decided match
 // ('ended') stays as it was (result -> toTitle).
 const screenGo = GS.go;
@@ -226,7 +254,7 @@ window.mizutamari = Object.freeze({ snapshot: () => {
   const c = GS.current;
   const inPlay = c.id === 'play';
   return {
-    stage: game.stage?.id, difficulty: game.stage?.difficulty,
+    stage: game.stage?.id, difficulty: game.stage?.difficulty, lab: validLab(game.stage?.id),
     state: game.state, paused: inPlay && (c.state === 'pause' || !!GS.state.manualOpen || !!GS.state.settingsOpen || !!GS.state.bootOpen),
     countdown: app.countdown, time: game.time, scores: [...game.scores], winner: game.winner, reason: game.reason,
     finaleEndsAt: game.finaleEndsAt, remainingTime: game.remainingTime(),

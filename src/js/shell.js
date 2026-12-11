@@ -22,8 +22,10 @@
   const queryOn = key => query.getAll(key).indexOf('1') >= 0;   // ?key=1 anywhere in the query
   const MOCK_ON = queryOn('mock') || queryOn('debug');
   const HASH_ON = queryOn('mock');
-  // ?power=1: the package page's 起動する (box.html) — straight to the title screen, as あそぶ does, without the launcher
-  const POWER_ON = queryOn('power');
+  // ?power=1: the package page's 起動する (box.html) — straight to the title screen, as あそぶ does, without the launcher.
+  // ?lab=<id> starts the same way, on the lab stage's card (enterGame), and keeps doing so on a reload.
+  const LAB_LINK = query.has('lab');
+  const POWER_ON = queryOn('power') || LAB_LINK;
   GS.hashRouting = HASH_ON;
   if (!MOCK_ON) $('#topbar [data-act="mock"]').remove();
 
@@ -701,7 +703,7 @@
   }
   // The start screen is a modal layer like 設定 (GS.state.bootOpen stops the screen under it and keeps the keys). At
   // page start nothing runs under it yet; from 設定「スタート画面にもどる」 a screen does (a match, the title's demo), so its
-  // music fades out too: あそぶ then starts again from the title screen (goTitle), which brings its own.
+  // music fades out too: あそぶ then starts again (enterGame: the title screen, or the ?lab= card), which brings its own.
   function hideBoot() { body.classList.remove('boot-open'); bootEl.hidden = true; GS.state.bootOpen = false; syncInert(); }
   function showBoot() {
     body.classList.add('boot-open'); bootEl.hidden = false; GS.state.bootOpen = true;
@@ -710,8 +712,21 @@
     syncInert(); sizeLauncher();
     const b = $('#boot .primary'); if (b) b.focus({ preventScroll: true });
   }
-  // power on / reset: the title screen from its first state, boot (the company logo)
+  // reset, and enterGame without a lab stage: the title screen from its first state, boot (the company logo)
   function goTitle() { hideBoot(); GS.go('title', 'boot'); }
+  // あそぶ, ?power=1 and ?lab=<id>: the title screen, or the card of the ?lab=<id> stage (app.mjs showLab). An id that
+  // is not a lab stage gets one toast (the console lists the valid ids), then the title as usual.
+  let labUnknown = LAB_LINK;
+  function enterGame() {
+    hideBoot();
+    if (GS.app.showLab()) return;
+    if (labUnknown) {
+      labUnknown = false;
+      GS.shell.toast('じっけんステージが見つからないため、タイトル画面から始めます');
+      console.warn('[shell] ?lab= takes one of:', GS.LAB_STAGES.map(s => s.id).join(', '));
+    }
+    goTitle();
+  }
   let powerPending = false;
   // あそぶ: sound starts off (設定 or the sound button turns it on)
   function powerOn() {
@@ -722,7 +737,7 @@
     powerPending = true;
     GS.whenReady(() => {
       powerPending = false;
-      goTitle();
+      enterGame();
       GS.dirty = true;
     });
   }
@@ -821,11 +836,12 @@
     const hashId = hashRoute().split('/')[0];
     const deferred = HASH_ON && !!hashId && !!GS.screens[hashId];
     const powered = POWER_ON && !deferred;
-    // layout() has placed the game screen: js/power.js's class (?power=1) can go, whichever way the page starts
+    // layout() has placed the game screen: js/power.js's class (?power=1, ?lab=) can go, whichever way the page starts
     document.documentElement.classList.remove('power-on');
     if (powered) {
       hideBoot(); // the page opens with the launcher up (index.html), kept out of sight by js/power.js until now
-      // once only: a reload, or a link copied from the address bar, shows the launcher as usual
+      // ?power=1 once only: a reload, or a link copied from the address bar, shows the launcher as usual (a ?lab= link
+      // keeps opening on its card)
       query.delete('power');
       const qs = query.toString();
       try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch (e) { /* ignore */ }
@@ -838,7 +854,7 @@
     await GS.boot({ rom }); // resolves after GS.installApp (core.js boot gate)
     drawLauncher();
     // no click here, so no AudioContext yet: the sound starts off, and turning it on in 設定 starts the audio
-    if (powered) { GS.setSound(0); goTitle(); }
+    if (powered) { GS.setSound(0); enterGame(); }
     if (GS.state.fontFallback) GS.shell.toast('ドットフォントを読みこめなかったため、代替フォントで表示しています');
     if (!routeFromHash() && deferred && !GS.current.id) showBoot(); // the hash named a state that does not exist
     GS.dirty = true;

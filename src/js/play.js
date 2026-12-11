@@ -474,12 +474,14 @@
   // =====================================================================
   function scr(s, x, y) { return [R(x - s.cam.x), R(y - s.cam.y + FY0)]; }
   function onScreen(sx, sy) { return sx >= 0 && sx < 256 && sy >= FY0 && sy <= FY1; }
+  // more than 16 px off the field: a sprite drawn about that point would not reach it, so it is skipped
+  function offView(sx, sy) { return sx < -16 || sx > 272 || sy < FY0 - 16 || sy > FY1 + 16; }
 
   function drawActors(c, s, f, o) {
     const list = s.actors.slice().sort((a, b) => ((a.alive || a.ko >= 0 ? 1 : 0) - (b.alive || b.ko >= 0 ? 1 : 0)) || a.y - b.y);
     for (const a of list) {
       let [sx, sy] = scr(s, a.x, a.y);
-      if (sx < -16 || sx > 272 || sy < FY0 - 16 || sy > FY1 + 16) continue;
+      if (offView(sx, sy)) continue;
       let pose = a.alive ? a.pose : 'down', flash = a.flashT > 0, visible = true;
       if (a.ko >= 0) {
         const k = f - a.ko;
@@ -511,11 +513,28 @@
     }
   }
 
+  // drop pads (a stage with pads, live only): a metal plate; for the last DROP_RULES.warn seconds before an item lands
+  // on it, a gold ring that closes in on it (blinking, unless motion is reduced)
+  function drawPads(c, s, f) {
+    const warn = GS.app.rules.DROP_RULES.warn;
+    s.pads.forEach((p, i) => {
+      const [x, y] = scr(s, p.x * SC, p.y * SC);
+      if (offView(x, y)) return;
+      GS.ellipse(c, x, y + 1, 8, 4, 'pumpDk', { fill: true });
+      GS.ellipse(c, x, y, 8, 4, 'pumpMetal', { fill: true });
+      GS.ellipse(c, x, y, 8, 4, 'ink');
+      const left = s.padIn[i];
+      if (left < 0 || left > warn || !GS.blink(f, 10, 10)) return;   // the house blink (10f phases; on under reduced motion)
+      const r = 6 + R(10 * left / warn);
+      GS.ellipse(c, x, y, r + 2, R(r / 2) + 1, 'gold');
+    });
+  }
+
   // items lying on the field: the icon bobbing over a small shadow
   function drawItems(c, s, f) {
     for (const it of s.items) {
       const [x, y] = scr(s, it.x * SC, it.y * SC);
-      if (x < -16 || x > 272 || y < FY0 - 16 || y > FY1 + 16) continue;
+      if (offView(x, y)) continue;
       const bob = [0, -1, -2, -1][F((f + it.id * 7) / 8) % 4];
       GS.ellipse(c, x, y + 5, 5, 2, 'ink', { fill: true });
       GS.spr(c, 'item_' + it.kind, x - 8, y - 10 + bob, { pal: ITEM_PAL[it.kind] });
@@ -655,6 +674,7 @@
     // live: the pump art sits one stand-offset beside its tap and may reach a shoreline, so it goes on obj
     // (above the water, under every part and actor)
     if (s.real) drawPumpsAtTap(c, stage, s.pumps, ox, oy, f);
+    if (s.pads) drawPads(c, s, f);
     if (s.items) drawItems(c, s, f);
     drawParts(c, s, f);                         // ground splashes under the actors
     drawActors(c, s, f, o);
@@ -1113,6 +1133,7 @@
     demo: ['水たまりで 水を ほきゅう!', '陣地を とると こうげき×2!', 'ぜんめつ させても かち!', '陣地を 30秒 とれば かち!'],
     // the special stage: its two hints at the start, YOU's item lines, the tag over whoever takes an item
     sand: ['すなは うつと くずれる!', 'ひかる すなに アイテム!'],
+    drop: 'アイテムが ふってくる!',   // a stage with drop pads: its hint at the start
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1166,6 +1187,8 @@
       fieldWater: 0, fieldTotal: Math.round(g.initialTotalWater - g.actors.length * C.initialWater),
       // the Game's sand blocks and lying items (empty but on the special stage), and a block's full hp (its cracks)
       blocks: g.blocks, items: g.items, sandHp: app.rules.SAND.hp,
+      // the drop pads (a stage with pads) and the seconds until each one's next item lands (-1: one lies there)
+      pads: g.pads, padIn: [],
       seenFx: new WeakSet(), seenEv: new WeakSet(), boost: new Map(), lastCombat: g.combatSequence,
       tips: {}, zoneSeen: 'neutral', zoneSince: 0, zoneSaid: 'neutral', poolW: g.puddles.map(p => p.water), dryArmed: g.puddles.map(() => true),
       prevHp: g.actors[0].hp, prevRemain: g.remainingTime(), prevScores: g.scores.slice(), lastSec: 99, heartT: 0,
@@ -1202,6 +1225,7 @@
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
+    v.padIn = g.pads.map(p => (p.dropAt === null ? -1 : p.dropAt - g.time));
     g.actors.forEach((ga, i) => {
       const a = v.actors[i], pump = ga.alive && ga.tapId != null;
       a.alive = ga.alive; a.x = ga.x * SC; a.y = ga.y * SC; a.hp = ga.hp; a.water = ga.water; a.weapon = ga.weapon;
@@ -1413,8 +1437,8 @@
     }
   }
 
-  // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps and the tutorial hints; then keep the
-  // values the next step compares with
+  // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
+  // line, a stage's own (sand and drop pads: once); then keep the values the next step compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1436,6 +1460,7 @@
         pushMsg(v, 'tip', TXT.sand[0], 'std');
         pushMsg(v, 'sand', TXT.sand[1], 'std');
       }
+      if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
     }
     v.prevScores = g.scores.slice(); v.prevRemain = v.remaining; v.prevHp = you.hp;
   }

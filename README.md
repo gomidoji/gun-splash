@@ -76,7 +76,7 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 | `src/js/store.js` | 保存したデータの読み書きと、ゲームと説明書間のメッセージ処理 |
 | `src/js/core.js` | 描画、入力、音、画面の切り替えの土台 |
 | `src/js/title.js`, `play.js`, `result.js` | タイトル・ステージ選択、試合、リザルトの各画面 |
-| `src/js/shell.js`, `power.js` | スタート画面、設定、説明書の呼び出しなど、ゲーム画面の外側の処理（`power.js` は、パッケージのページの「起動する」で開いたとき、スタート画面を出さずにタイトル画面から始めるための前処理） |
+| `src/js/shell.js`, `power.js` | スタート画面、設定、説明書の呼び出しなど、ゲーム画面の外側の処理（`power.js` は、パッケージのページの「起動する」や `?lab=<id>` のリンクで開いたとき、スタート画面を出さずに始めるための前処理） |
 | `src/js/sprites*.js`, `bgm*.js` | ドット絵と音楽（どちらもテキストのデータ） |
 | `src/manual.html`, `src/js/manual.js` | 取扱説明書 |
 | `src/box.html`, `src/box/` | パッケージ（箱）を 3D で回してながめ、開けて中のカセットを取り出し、起動できるページ。`src/box/tex/` は箱の各面、カセットのおもてとうら、せつめいしょの表紙の絵 |
@@ -94,6 +94,7 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 | `?auto=1` | 自分（YOU）も BOT にする（勝っても次のステージは開かない） |
 | `?debug=1` | 開発用の警告とモック切り替えパネルを出す |
 | `?mock=1` | 各画面を決まったデータで表示する（`#画面/状態` で直接開ける） |
+| `?lab=<id>` | スタート画面を飛ばして、実験ステージ（`src/game.mjs` の `LAB_STAGES` の id。違う id ならコンソールに一覧が出る）のステージ画面を開く。「あそぶ」で対戦、「せつめいしょ」で取扱説明書。対戦後の「ステージ選択」もこの画面にもどる。ステージ選択にも、ステージが開く順番にも入らず、勝っても進みぐあいは保存しない。実験ステージは予告なく変わったり、なくなったりする |
 
 ### 文字の決まり
 
@@ -148,7 +149,7 @@ GitHub Pages のページは、main にコミットが入るたびに、GitHub A
 
 ライセンスが認めているのは、このリポジトリにあるもの（コード、ドット絵、パッケージの絵、音楽）を使うことです。名前については何も決めていません。改造したものを公式の「ガン・スプラッシュ」として配ったり、作者が配っているように見せたりしないでください。改造版を公開するときは、名前を変えるか、改造版だとわかるように書いてください。
 
-`src/fonts/` に同梱しているフォント（DotGothic16、BIZ UDPGothic、Dela Gothic One、M PLUS Rounded 1c）は、どれも [SIL Open Font License 1.1](https://openfontlicense.org/) です。それぞれのライセンス文は同じフォルダーの `*-OFL.txt` にあります。
+`src/fonts/` に同梱しているフォント（DotGothic16、BIZ UDPGothic、Dela Gothic One、M PLUS Rounded 1c）は、どれも [SIL Open Font License 1.1](https://openfontlicense.org/) です。それぞれのライセンス文は同じフォルダーの `*-OFL.txt` にあります。DotGothic16 の輪郭から作ったゲーム内の文字の点のデータ（`src/js/j16-atlas.js`）も、フォントと同じ SIL Open Font License 1.1 です。
 
 `src/vendor/three/` に同梱している three.js は MIT License です。ライセンス文は同じフォルダーの `LICENSE` にあります。
 
@@ -228,7 +229,7 @@ npm run fonts    # rebuild the fonts (src/fonts/) and the in-game text glyphs (n
 | `src/js/store.js` | Reading and writing saved data, and the messages between the game and its manual (values from outside are checked here before they are used) |
 | `src/js/core.js` | The base for drawing, input, sound and screen changes |
 | `src/js/title.js`, `play.js`, `result.js` | The title / stage select, match and result screens |
-| `src/js/shell.js`, `power.js` | Everything around the game screen: the start screen, settings, opening the manual (`power.js`: when the package page's 起動する opens the game, it starts at the title screen without showing the start screen) |
+| `src/js/shell.js`, `power.js` | Everything around the game screen: the start screen, settings, opening the manual (`power.js`: when the package page's 起動する or a `?lab=<id>` link opens the game, it starts without showing the start screen) |
 | `src/js/sprites*.js`, `bgm*.js` | Pixel art and music (both as text data) |
 | `src/manual.html`, `src/js/manual.js` | The in-game manual |
 | `src/box.html`, `src/box/` | The page that shows the package (the box) in 3D, to turn in the hand, open, take the cartridge out of and start; `src/box/tex/` holds the pictures of the box's faces, the cartridge's front and back, and the manual's cover |
@@ -246,6 +247,7 @@ Add them after `src/index.html`. They spoil the special stage, so the player-fac
 | `?auto=1` | Makes you (YOU) a bot too (a win does not open the next stage) |
 | `?debug=1` | Shows developer warnings and the mock switcher panel |
 | `?mock=1` | Shows each screen with fixed data (open one directly with `#screen/state`) |
+| `?lab=<id>` | Skips the start screen and opens the card of an experimental stage (an id from `LAB_STAGES` in `src/game.mjs`; a wrong id lists them in the console), with あそぶ (play) and せつめいしょ (the manual); ステージ選択 after a match comes back to it. Lab stages are outside the stage select and the unlock order, a win on one saves no progress, and they may change or go away without notice |
 
 #### Text rules
 
@@ -300,6 +302,6 @@ Feel free to post gameplay videos and to stream the game.
 
 The license is about using what is in this repository (the code, the pixel art, the package pictures and the music). It says nothing about the name. Please do not present a modified build as the official Gun Splash (ガン・スプラッシュ), or as something its author distributes: rename it, or say clearly that it is modified.
 
-The fonts bundled in `src/fonts/` (DotGothic16, BIZ UDPGothic, Dela Gothic One, M PLUS Rounded 1c) are all under the [SIL Open Font License 1.1](https://openfontlicense.org/). Their license texts are the `*-OFL.txt` files in the same folder.
+The fonts bundled in `src/fonts/` (DotGothic16, BIZ UDPGothic, Dela Gothic One, M PLUS Rounded 1c) are all under the [SIL Open Font License 1.1](https://openfontlicense.org/). Their license texts are the `*-OFL.txt` files in the same folder. The in-game dot glyphs made from DotGothic16's outlines (`src/js/j16-atlas.js`) are under the SIL Open Font License 1.1 as well, like the font.
 
 three.js, bundled in `src/vendor/three/`, is under the MIT License. Its license text is the `LICENSE` file in the same folder.

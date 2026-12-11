@@ -21,6 +21,8 @@
 
   // ---- ROM-only text per game.mjs stage id ------------
   // nameRom 2 lines / levelRom / descRom 3 lines: J16, kana + the 44 allowed kanji, each line <= 224 px.
+  // pool names for a stage with one pool in each corner (game.mjs pool id -> name)
+  const BY_CORNER = Object.freeze({ 'home-blue': '南西', 'home-orange': '北東', north: '北西', south: '南東' });
   const ROM_TEXT = {
     tutorial: {
       nameRom: ['はじまりの', '中庭'], levelRom: 'にゅうもん',
@@ -33,7 +35,7 @@
       ground: ['g2a', 'g2b'],
       // The pools lie in the corners of the top and bottom lanes, so they are named by corner (the compass rule
       // would call the bottom-left one 西).
-      poolNames: { 'home-blue': '南西', 'home-orange': '北東', north: '北西', south: '南東' },
+      poolNames: BY_CORNER,
     },
     alleys: {
       nameRom: ['斜めの', '水路'], levelRom: 'ちゅうきゅう',
@@ -49,12 +51,19 @@
       descRom: ['水は どれも 路地の おく', 'くみに いけば にげ道なし!', 'かべを たてに 陣地を とれ'],
       ground: ['g4a', 'g4b'],
       // Each pool lies in a dead end in one corner; two of them are west of the zone, so named by corner.
-      poolNames: { 'home-blue': '南西', 'home-orange': '北東', north: '北西', south: '南東' },
+      poolNames: BY_CORNER,
     },
     special: {
       nameRom: ['すなの', 'とりで'], levelRom: 'スペシャル',
       descRom: ['かべは すなで できている', 'うてば くずれて アイテムも', 'とりでを ほって 陣地へ!'],
       ground: ['g5a', 'g5b'],
+    },
+    // the lab stages (game.mjs LAB_STAGES, ?lab=<id>): their card (title.js 'lab') shows the text as the stage select
+    // does (nameRom also on the countdown and the pause)
+    drops: {
+      nameRom: ['おとどけ', 'ひろば'], levelRom: 'じっけん',
+      descRom: ['陣地の 上と下に', 'アイテムが ふってくる', '陣地か アイテムか!'],
+      ground: ['g4a', 'g4b'],
     },
   };
 
@@ -103,7 +112,7 @@
   function taps(list) { return list.map(([x, y], i) => ({ x, y, pool: i })); }
 
   // ---- missing data: loud, never stale --------------------------------------
-  let stages = null, complained = false;
+  let stages = null, labStages = [], complained = false;
   function complain(why) {
     if (complained) return;
     complained = true;
@@ -122,12 +131,15 @@
     set(v) { stages = v || null; },
   });
   GS.hasGameData = () => !!stages;
+  // the lab stages (game.mjs LAB_STAGES), in the same format; kept apart so that nothing that walks GS.STAGES (the
+  // stage select, its page count, the title demo) meets them. GS.stage(id) finds them by id.
+  Object.defineProperty(GS, 'LAB_STAGES', { configurable: true, enumerable: true, get() { return labStages; } });
 
   // ---- converter --------------------------------------------------------------
-  // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES from the game.mjs
-  // namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty, special,
-  // tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase, capacity,
-  // initial, slow, dir, label }], taps: [{ x, y, pool }], ground }.
+  // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES / GS.LAB_STAGES from
+  // the game.mjs namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty,
+  // special, lab, tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase,
+  // capacity, initial, slow, dir, label }], taps: [{ x, y, pool }], ground }.
   // Initial pool water and the spawn points are read from a fresh probe Game per stage (they live in
   // Game.reset, not in an export).
   GS.setGameData = function (rules) {
@@ -139,12 +151,14 @@
     if (stages) GS.clearMapCaches(); // called again: core.js drops the map / puddle images built from the old data
     const dbg = (key, ...msg) => { if (GS.DEBUG) GS.warnOnce('data:' + key, '[data]', ...msg); };
 
+    const LAB_STAGES = Array.isArray(rules.LAB_STAGES) ? rules.LAB_STAGES : [];
     // probe games (one per stage): initial water per pool, spawn points
     const probes = {};
-    for (const s of STAGES) probes[s.id] = new rules.Game(1, s.id);
+    for (const s of STAGES.concat(LAB_STAGES)) probes[s.id] = new rules.Game(1, s.id);
     const initialOf = (stageId, i) => probes[stageId].puddles[i].water;
 
-    const list = STAGES.map((s, i) => {
+    // lab: a lab stage, tagged LAB n / Ln and with no stage number (GS.stage(n) finds the regular stage n only)
+    const convert = (s, i, lab) => {
       let rom = ROM_TEXT[s.id];
       if (!rom) {
         console.error('[data] no ROM text for stage', s.id, '(add it to ROM_TEXT in js/data.js)');
@@ -153,11 +167,13 @@
       if (!Array.isArray(s.pools) || s.pools.length !== 4) dbg('pools:' + s.id, 'stage', s.id, 'has', s.pools && s.pools.length, 'pools (the compass names expect 4)');
       const pools = (s.pools || []).map((p, k) => pool(p, initialOf(s.id, k)));
       assignCompass(pools, ZONE, s.id, rom.poolNames);
+      // how screens name it: tag 'STAGE 2' / 'SPECIAL' / 'LAB 1' (8px, in tagSet), short '2' / 'SP' / 'L1' before the
+      // name
+      const n = i + 1;
+      const [tag, tagSet, short] = lab ? ['LAB ' + n, 'H1', 'L' + n] : s.special ? ['SPECIAL', 'H3', 'SP'] : ['STAGE ' + n, 'H0', String(n)];
       return {
-        id: s.id, no: i + 1, name: s.name, nameRom: rom.nameRom.slice(), level: s.level, levelRom: rom.levelRom,
-        cpu: (s.difficulty | 0) + 1, difficulty: s.difficulty, special: !!s.special,
-        // how screens name it: tag 'STAGE 2' / 'SPECIAL' (8px, in tagSet), short '2' / 'SP' before the name
-        tag: s.special ? 'SPECIAL' : 'STAGE ' + (i + 1), tagSet: s.special ? 'H3' : 'H0', short: s.special ? 'SP' : String(i + 1),
+        id: s.id, no: lab ? null : n, name: s.name, nameRom: rom.nameRom.slice(), level: s.level, levelRom: rom.levelRom,
+        cpu: (s.difficulty | 0) + 1, difficulty: s.difficulty, special: !lab && !!s.special, lab, tag, tagSet, short,
         desc: s.description, descRom: rom.descRom.slice(),
         obstacles: (s.obstacles || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
         // sand (the special stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
@@ -166,7 +182,8 @@
         taps: taps(s.taps || []),
         ground: rom.ground.slice(),
       };
-    });
+    };
+    const list = STAGES.map((s, i) => convert(s, i, false));
     if (list.length !== 5) dbg('count', 'game.mjs has', list.length, 'stages; the ROM has stage1..stage5');
 
     // captureGoal: title.js (the rule line), radius: core.js (the live shoreline), puddleShape: core.js (the puddle
@@ -181,6 +198,7 @@
     });
 
     stages = list;
+    labStages = LAB_STAGES.map((s, i) => convert(s, i, true));
     GS.dirty = true;
     return list;
   };
