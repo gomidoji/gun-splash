@@ -355,6 +355,17 @@
     '........',
     '........',
   ]);
+  // a wave coming (the tide lab stage, play.js drawTideMarks): a crest curling over the sea
+  def('edge_wave', [
+    '..111...',
+    '.13331..',
+    '1321131.',
+    '121..1..',
+    '1221..11',
+    '12221131',
+    '14222221',
+    '.111111.',
+  ]);
   // hit wedge pointing up (toward the top edge; flipY for the bottom). edge_hit_r points right.
   (function () {
     const up = [];

@@ -10,8 +10,8 @@
  * In this file "live" always means the real match; the mock's field scenes are FIELD_STATES.
  *
  * Coordinates: world / 3 = map px (400x240). Screen = (mx - cam.x, my - cam.y + 32). Field rows y32-190.
- * Layers: bg1 = ground, zone, pumps / bg2 = puddles (fx.wave rows 32-190) / obj = actors, shots,
- * effects, aim, edge marks / hud = top band, bottom band, message window, overlays.
+ * Layers: bg1 = ground, zone, pumps / bg2 = the sea (a tide), puddles (fx.wave rows 32-190) / obj = a tide's
+ * waves, actors, shots, effects, aim, edge marks, tide marks / hud = top band, bottom band, message window, overlays.
  */
 (function () {
   'use strict';
@@ -30,8 +30,8 @@
   const FIELD_STATES = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate', 'demo'];
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
-  // message priority: finale > own KO > capture change > low HP > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1 };
+  // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
+  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1 };
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
   const buffShown = (t, f) => t > 0 && (t > 1.5 || GS.blink(f, 4, 4));
@@ -182,11 +182,17 @@
     q.sort((a, b) => b.prio - a.prio);
     while (q.length > 3) q.pop();
   }
+  const MSG_SHORT = 45;
   function msgStep(s) {
     const M = s.msg;
     if (M.cur) { M.cur.t++; if (M.cur.t >= M.cur.dur + 12) M.cur = null; }
-    if (!M.cur && M.q.length) {
-      M.cur = Object.assign(M.q.shift(), { t: 0 });
+    // a line true only until a frame (until: a wave coming) is dropped if it is still waiting then; shown, it closes
+    // by then (shortened), and one that would be up for less than MSG_SHORT frames is dropped as well
+    for (let i = M.q.length - 1; i >= 0; i--) if (M.q[i].until != null && s.f >= M.q[i].until) M.q.splice(i, 1);
+    while (!M.cur && M.q.length) {
+      const m = M.q.shift();
+      if (m.until != null && (m.dur = Math.min(m.dur, m.until - s.f - 12)) < MSG_SHORT) continue;
+      M.cur = Object.assign(m, { t: 0 });
       s.ev.push({ say: M.cur.text, tone: M.cur.tone });
       s.ev.push({ sfx: 'msg' });
       if (M.cur.sfx) s.ev.push({ sfx: M.cur.sfx });
@@ -530,6 +536,176 @@
     });
   }
 
+  // A stage with a tide (live only). The sea: a strip along the field's top and bottom edges, on bg2 under the pools
+  // (the water's wobble moves it too). Each wave (s.waves, see syncView: ph 0..1 coming, 1..2 filling its pool, 2..3
+  // after it) is drawn on obj by drawWaves: over the warning a dark wall rises out of the sea in front of its pool in
+  // 3 steps, the HUD strip's own wave as its crest; then the crest breaks and runs across the pool to its far shore,
+  // foam streaks behind it, while the pool fills; there it lands (landWave: spray, FULL!) and leaves a backwash line
+  // and foam flecks. drawTideMarks marks it on the field's edge, drawStrip and drawShore on the HUD.
+  const SEA = 5;                                   // map px of sea at the field's edge
+  const WAVE_AFTER = 1;                            // seconds the foam stays after a wave (ph 2..3)
+  const DRAIN = .3;                                // seconds the foam streaks drain toward the far shore after landing
+  const SPRAY_G = .04;                             // the spray's gravity (map px per frame²; landWave, drawParts)
+  const CREST = ['water', 'waterDeep', 'foam'], CREST_HOT = ['water', 'waterDeep', 'white'];   // the crest's strip
+  // by warning step: the wall's body rows, its share of the width, its crest (none on the first: foam dashes)
+  const WALL = [2, 4, 8], WALL_W = [.6, .8, 1], WALL_TILE = [null, CREST, CREST_HOT];
+  function drawSea(c, ox, oy, f) {
+    const C = GS.app.rules.CONFIG, mapH = C.height * SC, x0 = R(ox), w = R(C.width * SC);
+    const lap = GS.state.reduced ? 0 : F(f / 16) % 8;
+    for (const [y, dir] of [[R(oy), 1], [R(oy + mapH) - SEA, -1]]) {
+      GS.rect(c, x0, y, w, SEA, 'waterDeep');
+      const shore = dir > 0 ? y + SEA - 1 : y;                   // the foam at the sea's edge, on the field side
+      GS.rect(c, x0, shore - dir, w, 1, 'waterDk');
+      for (let x = -8 + lap; x < w; x += 8) GS.rect(c, x0 + x, shore, 5, 1, 'foam');
+    }
+  }
+  // a stable 0..1 from three whole numbers (so a wave's foam and spray look the same in every run)
+  function hash3(a, b, c) {
+    let h = Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c | 0, 83492791);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  // A tide pool's full outline in map px (cached per stage and pool): its centre, its side (dir 1: on the north edge,
+  // the sea above it), the wall's x extent (the outline's, 4 px wider each side), the outline's x span on each row,
+  // the far shore (the outline's row furthest from the sea) of each column and of the whole pool, and the near shore's
+  // depth. Depths count map px from the field's edge on the pool's side, so one depth means the same for both edges.
+  const waveGeos = new Map();
+  function waveGeo(stage, id) {
+    const key = stage + '|' + id; let geo = waveGeos.get(key); if (geo) return geo;
+    const p = GS.stage(stage).pools.find(q => q.id === id), mapH = GS.app.rules.CONFIG.height * SC;
+    const pts = GS.RULES.puddleShape(p).points.map(v => [(p.x + v.x) * SC, (p.y + v.y) * SC]);
+    const dir = p.y * SC < mapH / 2 ? 1 : -1, ys = pts.map(q => q[1]), xs = pts.map(q => q[0]);
+    const ymin = Math.ceil(Math.min(...ys)), ymax = F(Math.max(...ys)), rows = new Map(), cols = new Map();
+    for (let y = ymin; y <= ymax; y++) {
+      const cut = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const a = pts[i], b = pts[j];
+        if ((a[1] > y) !== (b[1] > y)) cut.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+      }
+      if (cut.length < 2) continue;
+      const xa = Math.min(...cut), xb = Math.max(...cut);
+      rows.set(y, [xa, xb]);
+      for (let x = Math.ceil(xa); x <= xb; x++) { const y0 = cols.get(x); if (y0 == null || (dir > 0 ? y > y0 : y < y0)) cols.set(x, y); }
+    }
+    const depth = y => (dir > 0 ? y : mapH - y);
+    geo = { cx: p.x * SC, cy: p.y * SC, dir, x0: F(Math.min(...xs)) - 4, x1: Math.ceil(Math.max(...xs)) + 4, rows, cols,
+      ymin, ymax, far: depth(dir > 0 ? ymax : ymin), near: depth(dir > 0 ? ymin : ymax), depth, yOf: d => (dir > 0 ? d : mapH - d) };
+    waveGeos.set(key, geo);
+    return geo;
+  }
+  // the outline's x span at a depth (null off the outline's rows)
+  function spanAt(geo, d) { return geo.rows.get(R(geo.yOf(d))) || null; }
+  // A wave by its phase (see drawWaves): body: the wall's rows over the sea's edge, w: its share of the wall's width,
+  // tile: the crest strip's colours (null: none; foam dashes on a 2-row wall), lip: the depth of the crest's land edge,
+  // land: seconds since it landed on the far shore (-1: not yet), out: its foam's share of time gone (0..1)
+  function crestOf(geo, ph) {
+    const T = GS.app.rules.TIDE_RULES, kFull = T.rise / T.surge;
+    if (ph < 1) {
+      const step = Math.min(2, F(ph * 3));
+      return { body: WALL[step], w: WALL_W[step], tile: WALL_TILE[step], lip: SEA + WALL[step] + (step ? 8 : 0), land: -1 };
+    }
+    // the break starts from the last warning step's wall and crest
+    const k = ph - 1, lip0 = SEA + WALL[2] + 8, far = geo.far + 2, settle = (1 - kFull) * T.surge;
+    if (ph < 2 && k < kFull) {   // the crest breaks (the wall sinks back over 10 f) and runs to the far shore
+      const body = R(WALL[2] * Math.max(0, 1 - (k * T.surge * 60) / 10));
+      return { body, w: 1, tile: CREST_HOT, lip: lip0 + (far - lip0) * GS.ease.out(k / kFull), land: -1 };
+    }
+    const land = ph < 2 ? (k - kFull) * T.surge : settle + (ph - 2) * WAVE_AFTER;
+    return { body: 0, w: 1, tile: null, lip: far, land, out: land / (settle + WAVE_AFTER) };
+  }
+  function drawWaves(c, s, ox, oy, f) {
+    const roll = GS.state.reduced ? 0 : F(f / 4) % 16, lap = GS.state.reduced ? 0 : F(f / 2);
+    for (const wv of s.waves) {
+      if (wv.ph < 0) continue;
+      const geo = waveGeo(s.stage, wv.id), cr = crestOf(geo, wv.ph), dir = geo.dir;
+      const Y = d => R(oy + geo.yOf(d));                            // a depth -> screen y
+      const rows = (d0, d1) => [Math.min(Y(d0), Y(d1)), Math.abs(Y(d1) - Y(d0))];   // depths d0..d1 -> screen top, height
+      const wx0 = geo.x0, wx1 = geo.x1, ww = wx1 - wx0;
+      // the wall (and the crest on it until the wave breaks): centred on its x extent, as much of it as its step has
+      const half = (ww * cr.w) / 2, wallX = R(ox + (wx0 + wx1) / 2 - half), wallW = R(2 * half);
+      // the wall: dark rows standing out of the sea, foam at its two ends
+      if (cr.body > 0) {
+        const x = wallX, w = wallW, [y, h] = rows(SEA, SEA + cr.body);
+        GS.rect(c, x, y, w, h, 'waterDeep');
+        GS.rect(c, x, y, 2, h, 'white'); GS.rect(c, x + w - 2, y, 2, h, 'white');
+        if (!cr.tile) {   // the first step: foam dashes along its land edge
+          const yy = rows(SEA + cr.body - 1, SEA + cr.body)[0];
+          for (let xx = x + 2 + ((roll >> 1) % 8); xx < x + w - 4; xx += 8) GS.rect(c, xx, yy, 3, 1, 'foam');
+        }
+      }
+      // foam streaks behind the running crest (land < 0), and for DRAIN seconds after it has landed draining from the
+      // sea's side; stepping landward
+      if (wv.ph >= 1 && cr.land < DRAIN) {
+        const tail = cr.lip - 8, from = SEA + (tail - SEA) * (Math.max(0, cr.land) / DRAIN);
+        for (let d = Math.ceil(from); d < tail; d++) {
+          if ((d - lap) & 1) continue;
+          const sp = spanAt(geo, d), xa = sp ? sp[0] : wx0 + 4, xb = sp ? sp[1] : wx1 - 4, n = 1 + F((xb - xa) / 24);
+          for (let i = 0; i < n; i++) {
+            const len = 3 + F(hash3(d - lap, i, wv.n * 2 + 1) * 4);
+            const xx = xa + (xb - xa - len) * hash3(d - lap, i, wv.n * 2);
+            GS.rect(c, R(ox + xx), Y(d), len, 1, tail - d < 6 ? 'white' : 'waterHi');
+          }
+        }
+      }
+      // the crest: the HUD strip's wave (north: as the top strip, its curl toward the land; south: as the bottom one),
+      // as wide as the wall, or as the pool where it runs across it; rolling sideways while it waits to break
+      if (cr.tile) {
+        const sp = wv.ph < 1 ? null : spanAt(geo, Math.max(geo.near, cr.lip - 4));
+        const xa = sp ? R(ox + sp[0] - 4) : wallX, w = sp ? R(sp[1] - sp[0] + 8) : wallW;
+        const [y] = rows(cr.lip - 8, cr.lip);
+        c.drawImage(waveCanvas(dir < 0, cr.tile), wv.ph < 1 ? roll : 0, 0, Math.min(w, 256), 8, xa, y, Math.min(w, 256), 8);
+        const cy = y + (dir > 0 ? 0 : 2);   // foam at its ends, over the strip's body rows
+        GS.rect(c, xa, cy, 1, 6, 'white'); GS.rect(c, xa + w - 1, cy, 1, 6, 'white');
+      }
+      if (cr.land < 0) continue;
+      // landed: a backwash line along the far shore, sliding back to the sea as its dashes shorten, and foam flecks
+      // on the new water, each gone at its own time (the last fifth of it lighter)
+      const on = 4 - F(cr.out * 4.999);
+      if (on > 0) {
+        const slide = R(6 * cr.out);
+        for (const [x, y] of geo.cols) if (((x % 6) + 6) % 6 < on) GS.px(c, R(ox + x), Y(geo.depth(y) - 1 - slide), 'foam');
+      }
+      for (let i = 0; i < 24; i++) {
+        const life = .3 + .7 * hash3(wv.n, i, 3); if (cr.out >= life) continue;
+        const y = R(geo.ymin + (geo.ymax - geo.ymin) * (.15 + .7 * hash3(wv.n, i, 2))), sp = geo.rows.get(y); if (!sp) continue;
+        const x = sp[0] + (sp[1] - sp[0]) * (.1 + .8 * hash3(wv.n, i, 1));
+        GS.rect(c, R(ox + x), R(oy + y), hash3(wv.n, i, 4) < .5 ? 1 : 2, 1, cr.out > life - .2 ? 'waterHi' : 'foam');
+      }
+    }
+  }
+  // A wave landing on its pool's far shore (the pool is full by then): splashes running up the beach and spray
+  // thrown far inland from that shore, FULL! over the pool (positions hashed from the wave's number)
+  function landWave(v, wv, n) {
+    const geo = waveGeo(v.stage, wv.id), f = v.f, dir = geo.dir, x0 = geo.x0 + 8, w = geo.x1 - geo.x0 - 16;
+    const shore = x => { const y = geo.cols.get(R(x)); return y == null ? geo.yOf(geo.far) : y; };
+    for (let i = 0; i < 12; i++) {
+      const x = x0 + (w * (i + .5)) / 12;
+      v.parts.push({ type: 'splash', pal: 'white', x, y: shore(x), vx: (hash3(n, i, 5) - .5) * .3, vy: dir * (.3 + .2 * hash3(n, i, 6)), t0: f, dur: 24 });
+    }
+    for (let i = 0; i < 16; i++) {
+      const x = x0 + w * hash3(n, i, 7), vz = 1 + .6 * hash3(n, i, 8), air = vz / SPRAY_G;
+      v.parts.push({ type: 'spray', x, y: shore(x), vx: (hash3(n, i, 9) - .5) * .4, vy: dir * (.6 + .4 * hash3(n, i, 10)), vz, air, t0: f, dur: R(air) + 12 });
+    }
+    v.parts.push({ type: 'tag', x: geo.cx, y: geo.cy - 4, t0: f, dur: 40, text: 'FULL!', set: 'H0' });
+  }
+  // Where the next wave comes, on the field's edge over its pool: edge_wave and the seconds left, then ! (blinking)
+  // while it fills the pool. On the north edge it sits under the top HUD and under the message window while one is
+  // open; on the south edge over the bottom HUD; beside the crest instead when that is in view.
+  function drawTideMarks(c, s, f, oy, o) {
+    const below = msgBottom(s, o);
+    for (const wv of s.waves) {
+      if (!waveOn(wv)) continue;
+      const surge = wv.ph >= 1;
+      if (surge && !GS.blink(f, 10, 10)) continue;
+      const geo = waveGeo(s.stage, wv.id), lip = R(oy + geo.yOf(crestOf(geo, wv.ph).lip));
+      const x = clamp(R(wv.x - s.cam.x), 16, 232);
+      const y = geo.dir > 0 ? Math.max(FY0 + 2, below + 2, lip + 2) : Math.min(FY1 - 10, lip - 10);
+      GS.spr(c, 'edge_wave', x - 9, y, { pal: surge ? 'white' : 'water' });
+      const n = clamp(Math.ceil(wv.left - 1e-9), 1, 9);
+      GS.text8(c, surge ? '!' : String(n), x + 1, y, { set: surge || n === 1 ? 'H3' : 'H0' });
+    }
+  }
+
   // items lying on the field: the icon bobbing over a small shadow
   function drawItems(c, s, f) {
     for (const it of s.items) {
@@ -571,7 +747,12 @@
       const k = f - p.t0;
       if (p.type === 'drip') { const [x, y] = scr(s, p.x, p.y); GS.spr(c, 'splash_' + Math.min(4, 1 + F(k / 2)), x - 4, y - 4, { pal: 'water' }); }
       else if (p.type === 'spark') { const [x, y] = scr(s, p.x, p.y); GS.spr(c, 'spark', x - 4, y - 4, { pal: 'white' }); }
-      else if (p.type === 'splash') { const [x, y] = scr(s, p.x + p.vx * k * 2, p.y + p.vy * k * 2); GS.spr(c, 'splash_' + Math.min(4, 1 + F(k / 6)), x - 4, y - 4, { pal: 'water' }); }
+      else if (p.type === 'splash') { const [x, y] = scr(s, p.x + p.vx * k * 2, p.y + p.vy * k * 2); GS.spr(c, 'splash_' + Math.min(4, 1 + F(k / 6)), x - 4, y - 4, { pal: p.pal || 'water' }); }
+      // spray from a wave (landWave): thrown up and inland (map px per frame, gravity SPRAY_G), a wet dot where it lands
+      else if (p.type === 'spray') {
+        const z = p.vz * k - SPRAY_G * k * k, fly = Math.min(k, p.air), [x, y] = scr(s, p.x + p.vx * fly, p.y + p.vy * fly);
+        if (k < p.air) GS.rect(c, x - 1, y - 1 - R(Math.max(0, z)), 2, 2, k < 6 ? 'white' : 'waterHi'); else GS.px(c, x, y, 'waterHi');
+      }
       else if (p.type === 'num') { const [x, y] = scr(s, p.x, p.y - k * 0.5); GS.text8(c, p.text, x, y - 4, { set: p.gold ? 'H3' : 'H0', align: 'center' }); }
       else if (p.type === 'out') { const [x, y] = scr(s, p.x, p.y - k * 0.5); GS.text8(c, 'SPLASH OUT!', clamp(x, 52, 204), y - 4, { set: 'H5', align: 'center' }); }
       else if (p.type === 'tag') { const [x, y] = scr(s, p.x, p.y - k * 0.5); GS.text8(c, p.text, clamp(x, 24, 232), y - 4, { set: p.set || 'H3', align: 'center' }); }
@@ -668,9 +849,11 @@
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp);   // sand (live), over the zone's ring (the fort)
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
+    if (s.waves) drawSea(L.bg2, ox, oy, f);
     GS.drawPuddles(L.bg2, stage, s.pools.map(p => p.level), ox, oy, SC, f);
     GS.fx.wave = GS.state.reduced ? null : { y0: FY0, y1: FY1, amp: 1, period: 32, phase: F(f / 2) };
     const c = L.obj;
+    if (s.waves) drawWaves(c, s, ox, oy, f);   // a wave (under the pump art at the wall's ends)
     // live: the pump art sits one stand-offset beside its tap and may reach a shoreline, so it goes on obj
     // (above the water, under every part and actor)
     if (s.real) drawPumpsAtTap(c, stage, s.pumps, ox, oy, f);
@@ -681,12 +864,13 @@
     drawShots(c, s, f);
     drawAim(c, s, f, o.aim);
     drawEdges(c, s, f);
+    if (s.waves) drawTideMarks(c, s, f, oy, o);
   }
 
   // =====================================================================
   // drawing: HUD
   // =====================================================================
-  // 16x8 wave-crest strip in the H6 colours (b body, e edge, l light; '.' = band)
+  // 16x8 wave-crest strip (b body, e edge, l light: the H6 colours unless waveCanvas is given others; '.' = clear)
   const WAVE = [
     'bbbbbbbbbbbbbbbb',
     'bbbbbbbbbbbbbbbb',
@@ -697,19 +881,58 @@
     '.eeee.........e.',
     '................',
   ];
-  let waveStrip = null;
-  function waveCanvas(flip) {
-    if (!waveStrip) {
-      waveStrip = [false, true].map(fl => {
-        const cv = GS.makeCanvas(256, 8), x = cv.getContext('2d'), H6 = GS.HUD.H6, cols = { b: H6[0], e: H6[1], l: H6[2] };
-        for (let y = 0; y < 8; y++) for (let i = 0; i < 256; i++) {
-          const ch = WAVE[fl ? 7 - y : y][i % 16]; if (ch === '.') continue;
-          x.fillStyle = cols[ch]; x.fillRect(i, y, 1, 1);
-        }
-        return cv;
-      });
+  // the strip, 272 px wide (a tile more, for a strip that rolls): flip for the bottom band; cols: other colours
+  // ([body, edge, light] PAL names; none: the frame's own H6); mirror: each tile turned left to right
+  const waveStrips = new Map();
+  function waveCanvas(flip, cols, mirror) {
+    const key = (flip ? 'b' : 't') + (cols ? cols.join() : 'H6') + (mirror ? 'm' : '');
+    let cv = waveStrips.get(key); if (cv) return cv;
+    cv = GS.makeCanvas(272, 8);
+    const x = cv.getContext('2d'), H6 = GS.HUD.H6, P = GS.PAL;
+    const cc = cols ? { b: P[cols[0]], e: P[cols[1]], l: P[cols[2]] } : { b: H6[0], e: H6[1], l: H6[2] };
+    for (let y = 0; y < 8; y++) for (let i = 0; i < 272; i++) {
+      const ch = WAVE[flip ? 7 - y : y][mirror ? 15 - (i % 16) : i % 16]; if (ch === '.') continue;
+      x.fillStyle = cc[ch]; x.fillRect(i, y, 1, 1);
     }
-    return waveStrip[flip ? 1 : 0];
+    waveStrips.set(key, cv);
+    return cv;
+  }
+  // The HUD's wave strip (top band: y 0; bottom band: flip, y 216). On a stage with a tide it shows the pool on its
+  // side (top: the north edge). As the next wave draws near, its strip fills with sea from both ends, a tile at a
+  // time (fuse); over the warning it turns bright and rolls in toward the pool from both sides (blinking white in the
+  // last third of the warning, its last second); while the wave fills the pool it foams and rolls faster. Under
+  // reduced motion it does not roll.
+  const TIDE_CALM = ['waterDeep', 'waterDk', 'water'], TIDE_WARN = ['waterDk', 'water', 'waterHi'];
+  const TIDE_HOT = ['waterDk', 'water', 'white'], TIDE_SURGE = ['water', 'waterHi', 'white'];
+  const tideWave = (s, top) => s.waves && s.waves.find(w => w.top === top);   // the wave on a band's side
+  const waveOn = wv => wv.ph >= 0 && wv.ph < 2;                               // coming or filling its pool
+  function drawStrip(c, s, f, top) {
+    const flip = !top, y = top ? 0 : 216;
+    c.drawImage(waveCanvas(flip), 0, y);
+    const wv = tideWave(s, top);
+    if (!wv) return;
+    if (!waveOn(wv)) {
+      const n = wv.fuse < 0 ? 0 : Math.min(8, F(wv.fuse * 8 + 1e-9)), cv = waveCanvas(flip, TIDE_CALM);
+      if (n > 0) { c.drawImage(cv, 0, 0, 16 * n, 8, 0, y, 16 * n, 8); c.drawImage(cv, 256 - 16 * n, 0, 16 * n, 8, 256 - 16 * n, y, 16 * n, 8); }
+      return;
+    }
+    const surge = wv.ph >= 1, cols = surge ? TIDE_SURGE : wv.ph > 2 / 3 && GS.blink(f, 10, 10) ? TIDE_HOT : TIDE_WARN;
+    const px = clamp(R(wv.x - s.cam.x), 16, 240), off = GS.state.reduced ? 0 : (surge ? f : F(f / 2)) % 16;
+    c.save(); c.beginPath(); c.rect(0, y, px, 8); c.clip();
+    c.drawImage(waveCanvas(flip, cols), off - 16, y);          // left of the pool: rolling right
+    c.restore();
+    c.save(); c.beginPath(); c.rect(px, y, 256 - px, 8); c.clip();
+    c.drawImage(waveCanvas(flip, cols, true), -off, y);        // right of it: mirrored, rolling left
+    c.restore();
+  }
+  // the band's edge row next to the field (top: y 31, bottom: y 191) on the side of a wave coming or filling its
+  // pool: water, its white dashes running in toward the pool (standing still under reduced motion)
+  function drawShore(c, s, f, top) {
+    const wv = tideWave(s, top);
+    if (!wv || !waveOn(wv)) return;
+    const y = top ? 31 : 191, px = clamp(R(wv.x - s.cam.x), 16, 240), lap = GS.state.reduced ? 0 : F(f / 2);
+    GS.rect(c, 0, y, 256, 1, 'water');
+    for (let x = 0; x < 256; x++) if ((Math.abs(x - px) + lap) % 8 < 4) GS.px(c, x, y, 'white');
   }
   function ring(c, x, y, w, h, col) { GS.rect(c, x, y, w, 1, col); GS.rect(c, x, y + h - 1, w, 1, col); GS.rect(c, x, y, 1, h, col); GS.rect(c, x + w - 1, y, 1, h, col); }
   function zoneCol(s, f) { return s.zone === 'contest' ? (GS.alt(f, 20) ? 'blue' : 'orange') : s.zone === 'blue' ? 'blue' : s.zone === 'orange' ? 'orange' : 'neutral'; }
@@ -727,7 +950,7 @@
 
   function drawTop(c, s, f) {
     GS.rect(c, 0, 0, 256, 32, 'band');
-    c.drawImage(waveCanvas(false), 0, 0);
+    drawStrip(c, s, f, true);
     GS.text8(c, 'BLUE', 16, 8, { set: 'H1' });
     GS.text8(c, 'ORANGE', 192, 8, { set: 'H2' });
     const A = s.actors;
@@ -750,6 +973,7 @@
     GS.text8(c, fmtCap(cb), 16, 24, { set: 'H1' });
     GS.text8(c, fmtCap(co), 208, 24, { set: 'H2' });
     GS.rect(c, 0, 31, 256, 1, 'frameHi');       // last: the y24 text shadows must not break the band's edge line
+    drawShore(c, s, f, true);
   }
   function fmtCap(v) { const t = GS.fixed1(clamp(v, 0, 30)); return t.length < 4 ? '0' + t : t; }
   function fmtWait(fr) { const v = fr / 60; return v >= 10 ? String(Math.ceil(v - 1e-9)) : (Math.ceil(v * 10 - 1e-9) / 10).toFixed(1); }
@@ -828,7 +1052,8 @@
     GS.radar(c, 204, 192, radarSnap(s), f);
     // the wave strip last, on a fresh band row, so the y208 text shadows cannot bite into it
     GS.rect(c, 0, 216, 256, 8, 'band');
-    c.drawImage(waveCanvas(true), 0, 216);
+    drawStrip(c, s, f, false);
+    drawShore(c, s, f, false);
   }
 
   function radarSnap(s) {
@@ -842,12 +1067,21 @@
     };
   }
 
+  // the message window's open share (0..1: opening over 6f, open for the line's dur, closing over 6f) and, while it
+  // is open, its bottom edge on screen (as GS.win draws it; 0 when none is shown)
+  const MSG_WIN = [8, 32, 240, 32];   // the message window's box (x, y, w, h)
+  function msgOpen(m) { const t = m.t, d = m.dur; return t < 6 ? GS.step(t, 0, 6) : t < 6 + d ? 1 : 1 - GS.step(t, 6 + d, 6); }
+  function msgBottom(s, o) {
+    const m = s.msg.cur; if (!m || o.noMsg) return 0;
+    const open = msgOpen(m); if (open <= 0) return 0;
+    const [, y, , h] = MSG_WIN, hh = open < 1 ? Math.max(2, R((h * open) / 2) * 2) : h;   // GS.win's opening
+    return y + ((h - hh) >> 1) + hh;
+  }
   function drawMsg(c, s) {
     const m = s.msg.cur; if (!m) return;
-    const t = m.t, d = m.dur;
-    const open = t < 6 ? GS.step(t, 0, 6) : t < 6 + d ? 1 : 1 - GS.step(t, 6 + d, 6);
+    const open = msgOpen(m);
     if (open <= 0) return;
-    GS.win(c, 8, 32, 240, 32, { fill: 'half', tone: m.tone, open });
+    GS.win(c, ...MSG_WIN, { fill: 'half', tone: m.tone, open });
     if (open >= 1) GS.text16(c, m.text, 128, 40, { align: 'center' });
   }
 
@@ -1134,6 +1368,11 @@
     // the special stage: its two hints at the start, YOU's item lines, the tag over whoever takes an item
     sand: ['すなは うつと くずれる!', 'ひかる すなに アイテム!'],
     drop: 'アイテムが ふってくる!',   // a stage with drop pads: its hint at the start
+    // a stage with a tide: TIDE_RULES.warn seconds before each wave, its pool's side (top: ▲) and compass name (<= 3
+    // glyphs); the rule, once at the start (the two pools' names). tests/lab.test.mjs checks these lines fit the ROM
+    // (written out there): change both together
+    tide: (dir, top) => (top ? '▲' : '▼') + dir + 'に なみが くる!',
+    tideTip: (a, b) => 'なみは ' + a + 'と' + b + 'に 交代で くる',
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1189,6 +1428,11 @@
       blocks: g.blocks, items: g.items, sandHp: app.rules.SAND.hp,
       // the drop pads (a stage with pads) and the seconds until each one's next item lands (-1: one lies there)
       pads: g.pads, padIn: [],
+      // a stage with a tide (null without one): each pool's wave (see syncView, drawWaves), its pool's x (map px) and
+      // side (top: on the north edge); the last wave announced, the last one heard arriving and the last one landed
+      // (-1: none yet)
+      waves: g.tide ? g.tide.ids.map(id => { const p = g.puddles.find(q => q.id === id); return { id, ph: -1, fuse: -1, left: -1, n: -1, x: p.x * SC, top: p.y < C.height / 2 }; }) : null,
+      tideSeen: -1, tideHeard: -1, tideLanded: -1,
       seenFx: new WeakSet(), seenEv: new WeakSet(), boost: new Map(), lastCombat: g.combatSequence,
       tips: {}, zoneSeen: 'neutral', zoneSince: 0, zoneSaid: 'neutral', poolW: g.puddles.map(p => p.water), dryArmed: g.puddles.map(() => true),
       prevHp: g.actors[0].hp, prevRemain: g.remainingTime(), prevScores: g.scores.slice(), lastSec: 99, heartT: 0,
@@ -1209,6 +1453,8 @@
     return v;
   }
 
+  // the time a tide's wave n comes (game.mjs moveTide; n -1: one period before the first)
+  const waveTime = (T, n) => T.first + n * T.period;
   // Refresh the view from the Game (positions, HUD values, pools, pumps, zone, shots). Display-only state
   // (flash timers, parts, messages, KO frames) lives in the view.
   function syncView(v) {
@@ -1225,7 +1471,28 @@
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
+    // a tide brings water in and takes it out (game.mjs TIDE_RULES): the field total follows it, rounded up as the
+    // field water is, so the pause screen never shows more water than there was
+    if (g.tide) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - 1e-7);
     v.padIn = g.pads.map(p => (p.dropAt === null ? -1 : p.dropAt - g.time));
+    if (v.waves) {
+      // ph: 0..1 over the warning before the next wave, 1..2 while a wave fills its pool, 2..3 over WAVE_AFTER seconds
+      // after that, else -1. n: the number of the wave the pool is on (next or last); left: the seconds to its next
+      // wave (-1: the other pool's); fuse: 0..1 from the end of the last wave's surge (or the start) to the next one's
+      // warning, on its pool (-1 elsewhere, and when it would come after time-up). Once the match is over no wave
+      // comes: none is shown coming (a wave already in shows as it was)
+      const t = g.tide, T = rules.TIDE_RULES, at = waveTime(T, t.wave), since = g.time - at, left = t.nextAt - g.time;
+      const from = t.wave < 0 ? 0 : at + T.surge, to = t.nextAt - T.warn, over = g.state === 'ended';
+      for (const wv of v.waves) {
+        const next = wv.id === t.nextId && !over, last = t.wave >= 0 && wv.id === t.ids[t.wave % 2];
+        wv.ph = wv.id === t.surging ? 1 + Math.min(1, since / T.surge)
+          : next && left <= T.warn ? 1 - Math.max(0, left) / T.warn
+          : last && since < T.surge + WAVE_AFTER ? 2 + (since - T.surge) / WAVE_AFTER : -1;
+        wv.n = next ? t.wave + 1 : last ? t.wave : -1;
+        wv.left = next ? left : -1;
+        wv.fuse = next && wv.ph < 0 && left <= v.remaining + 1e-9 ? clamp((g.time - from) / (to - from), 0, 1) : -1;
+      }
+    }
     g.actors.forEach((ga, i) => {
       const a = v.actors[i], pump = ga.alive && ga.tapId != null;
       a.alive = ga.alive; a.x = ga.x * SC; a.y = ga.y * SC; a.hp = ga.hp; a.water = ga.water; a.weapon = ga.weapon;
@@ -1438,7 +1705,8 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand and drop pads: once); then keep the values the next step compares with
+  // line, a stage's own (sand and drop pads: once; a tide: its rule once, then each wave as it comes and lands); then
+  // keep the values the next step compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1461,6 +1729,29 @@
         pushMsg(v, 'sand', TXT.sand[1], 'std');
       }
       if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
+      const tide = g.tide;
+      if (tide && v.f > CD_MSG) {
+        // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line
+        // never stays up once the wave is there, see msgStep) and its sound; a crash as it reaches its pool; spray and
+        // FULL! as it lands on the far shore. v.waves (syncView, just before) holds each pool's side and x.
+        const T = rules.TIDE_RULES, poolIx = id => g.puddles.findIndex(p => p.id === id);
+        const waveOf = id => v.waves.find(w => w.id === id);
+        if (!v.tips.tide) { v.tips.tide = 1; pushMsg(v, 'tip', TXT.tideTip(...tide.ids.map(id => poolDir(v.stage, poolIx(id)))), 'std'); }
+        if (tide.wave + 1 !== v.tideSeen && tide.nextAt - g.time <= T.warn) {
+          v.tideSeen = tide.wave + 1;
+          const nx = waveOf(tide.nextId);
+          pushMsg(v, 'tide', TXT.tide(poolDir(v.stage, poolIx(tide.nextId)), nx.top), 'std', { until: v.f + Math.ceil((tide.nextAt - g.time) * 60) });
+          v.ev.push({ sfx: 'tide', pan: panOf(v, nx.x) });
+        }
+        if (tide.surging && tide.wave !== v.tideHeard) {
+          v.tideHeard = tide.wave;
+          v.ev.push({ sfx: 'surf', pan: panOf(v, waveOf(tide.surging).x) });
+        }
+        if (tide.wave >= 0 && tide.wave !== v.tideLanded && g.time - waveTime(T, tide.wave) >= T.rise) {
+          v.tideLanded = tide.wave;
+          landWave(v, waveOf(tide.ids[tide.wave % 2]), tide.wave);
+        }
+      }
     }
     v.prevScores = g.scores.slice(); v.prevRemain = v.remaining; v.prevHp = you.hp;
   }

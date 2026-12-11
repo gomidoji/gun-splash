@@ -58,6 +58,11 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
+  // the line that names the pool the next wave comes to, its side marked (play.js TXT.tide), and the rule at the
+  // start (TXT.tideTip)
+  const beach = GS.LAB_STAGES.find(s => s.id === 'tide');
+  assert.deepEqual(stageById('tide').tide.map(id => beach.pools.find(p => p.id === id).dir), ['北', '南']);
+  for (const line of ['▲北に なみが くる!', '▼南に なみが くる!', 'なみは 北と南に 交代で くる']) await fitsRom(line, 'tide');
 });
 
 // app.mjs in a stand-in page: `search` is the URL's query. Returns GS.app, every savePrefs call (saved) and every

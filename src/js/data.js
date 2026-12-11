@@ -65,6 +65,11 @@
       descRom: ['陣地の 上と下に', 'アイテムが ふってくる', '陣地か アイテムか!'],
       ground: ['g4a', 'g4b'],
     },
+    tide: {
+      nameRom: ['みちひきの', 'はま'], levelRom: 'じっけん',
+      descRom: ['北と 南に 交代で', 'なみが おしよせて', '水たまりが いっきに みちる!'],
+      ground: ['g3a', 'g3b'],
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -187,7 +192,7 @@
     if (list.length !== 5) dbg('count', 'game.mjs has', list.length, 'stages; the ROM has stage1..stage5');
 
     // captureGoal: title.js (the rule line), radius: core.js (the live shoreline), puddleShape: core.js (the puddle
-    // images). Other rule values are read from GS.app.rules (game.mjs) directly.
+    // images) and play.js (a tide pool's outline). Other rule values are read from GS.app.rules (game.mjs) directly.
     GS.RULES = Object.freeze({ captureGoal: CONFIG.captureGoal, radius: CONFIG.radius, puddleShape: rules.puddleShape });
     GS.ZONE = Object.freeze({ x: ZONE.x, y: ZONE.y, r: ZONE.r });
 

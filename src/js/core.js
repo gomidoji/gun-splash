@@ -1401,6 +1401,10 @@
     // the special stage: a sand block breaking, an item taken
     crumble: [{ w: 'noise', d: 10, lp: 900 }, { w: 'tri', f: 160, f1: 70, d: 8, g: 0.8 }],
     item: [{ w: 'sq', f: NT.E6, d: 3 }, { w: 'sq', f: NT.G6, d: 3, at: 3 }, { w: 'sq', f: NT.C6 * 2, d: 8, at: 6 }],
+    // the tide lab stage: a wave coming (a bell rising a fourth over a growing swell), a wave breaking on its pool
+    tide: [{ w: 'tri', f: NT.G5, d: 8, g: 0.7 }, { w: 'tri', f: NT.C6, d: 14, at: 8, g: 0.7 }, { w: 'noise', d: 20, lp: 500, g: 0.5 },
+      { w: 'noise', d: 20, lp: 900, at: 18, g: 0.7 }, { w: 'noise', d: 24, lp: 1500, at: 36, g: 0.9 }],
+    surf: [{ w: 'noise', d: 40, lp: 2400, g: 1.1 }, { w: 'tri', f: 150, f1: 55, d: 30, g: 1.3 }, { w: 'noise', d: 34, lp: 700, at: 16, g: 0.8 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

@@ -57,5 +57,6 @@ export function fire(g, input = { shoot: true }) {
 export function accountedWater(g) {
   return g.remainingWater() + g.actors.reduce((s, a) => s + a.water, 0) + g.usedWater + g.discardedWater;
 }
-// No water was made or lost: it all still adds up to the match's total.
+// No water appeared or vanished unaccounted for: it all still adds up to the match's total (which a bucket or the
+// tide moves).
 export const conserved = g => near(accountedWater(g), g.initialTotalWater);

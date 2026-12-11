@@ -39,6 +39,13 @@ export const ITEM_RULES = Object.freeze({ dashSpeed: 1.5, heal: 50, reach: 12, g
 // Drops (a stage with pads): an item of a random kind falls on each pad `first` seconds into the match, and again
 // `every` seconds after the one lying there is taken; for the last `warn` seconds the pad shows that one is coming.
 export const DROP_RULES = Object.freeze({ first: 6, every: 12, warn: 3 });
+// Tides (a stage with tide: two pool ids): waves come in from the sea to the two pools by turns, the first pool's at
+// `first` seconds into the match, then one every `period` seconds. A wave lasts `surge` seconds and fills its pool
+// from the sea (an empty one in `rise` seconds); the rest of the time a pool ebbs into the sea at `ebb` a second, down
+// to `floor` of its capacity. The view shows a wave coming for its last `warn` seconds. The sea is outside the match
+// and never runs out: what ebbs leaves the match's water and a wave brings new water in, and initialTotalWater follows
+// both (as for the bucket item), so used + discarded + tanks + sources still add up.
+export const TIDE_RULES = Object.freeze({ first: 10, period: 15, surge: 1.5, rise: 1.2, ebb: 8, floor: .06, warn: 3 });
 const weaponById = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
 export const selectedWeapon = a => weaponById(a.weapon);
 // The water a paid shot of weapon `id` (default: a's own) takes from a: nothing while the endless tank (item) lasts.
@@ -146,6 +153,15 @@ export const LAB_STAGES = [
       {x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80}]),
     pools:placePools([[210,560,0],[990,160,Math.PI],[380,110,0],[820,610,Math.PI]], [2.9, 1.2], true),
     taps:[[345,600],[855,120],[560,80],[640,640]], pads:[[600,190],[600,530]]},
+  // A beach: the big pools lie on the centre line along the top and bottom edges, as far from either spawn, and waves
+  // from the sea (TIDE_RULES) fill them by turns, each ebbing again until its next wave. They are long and flat
+  // (170 x 50), lying along the shore so a wave runs across the whole of one. A breakwater stands between each of them
+  // and the zone.
+  {id:'tide', name:'みちひきのはま', level:'じっけん', difficulty:2, description:'北と南の水場に、交代でなみがおしよせて一気に満ちる。なみがくるほうへ補給に行こう。',
+    obstacles:mirrored([{x:540,y:205,w:120,h:24},{x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80},{x:390,y:300,w:30,h:120},
+      {x:300,y:170,w:90,h:28}]),
+    pools:placePools([[190,570,0],[1010,150,Math.PI],[600,90,0],[600,630,Math.PI]], [2.4, 4.2]).map((p, i) => i < 2 ? p : {...p, rx:170, ry:50}),
+    taps:[[340,620],[860,100],[360,70],[840,650]], tide:['north', 'south']},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -347,6 +363,10 @@ export class Game {
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
     // dropAt: when the pad's next item lands, null while one lies there
     this.pads = (this.stage?.pads || []).map(([x, y], id) => ({ id, x, y, dropAt: DROP_RULES.first }));
+    // ids: its two pools; wave: the last wave so far (-1: none yet; even: the first pool's); surging: that wave's pool
+    // id while it fills, else null; nextAt, nextId: when the next wave comes, and where
+    this.tide = this.stage?.tide
+      ? { ids: [...this.stage.tide], wave: -1, surging: null, nextAt: TIDE_RULES.first, nextId: this.stage.tide[0] } : null;
     this.seed = seed; this.random = randomGenerator(seed);
     this.state = 'ready'; this.time = 0; this.scores = [0, 0]; this.winner = null; this.reason = ''; this.finaleEndsAt = null;
     this.puddles = (this.stage?.pools || PUDDLES).map(p => ({ ...p, water: p.capacity === 100 ? 70 : 180 }));
@@ -1237,6 +1257,7 @@ export class Game {
     this.fireWeapons(live);
     this.operateTaps(live, dt);
     this.refillFromPuddles(live, dt);
+    if (this.tide) this.moveTide(dt);
     this.collectItems(live);
     if (this.relightAt.length) this.relightBlocks();
     if (this.pads.length) this.dropItems();
@@ -1532,6 +1553,27 @@ export class Game {
       this.relightAt.shift();
       const o = this.lightBlock();
       if (o) this.effects.push({ kind: 'glow', ...centerOf(o), life: .5 });
+    }
+  }
+  // The waves (TIDE_RULES): the pool a wave has just reached fills up while the wave surges; the other pool (and this
+  // one, once the wave is over) ebbs into the sea. Water in from the sea or out to it changes the match's total.
+  moveTide(dt) {
+    const t = this.tide, T = TIDE_RULES;
+    t.wave = Math.floor((this.time - T.first) / T.period + 1e-9);
+    t.surging = t.wave >= 0 && this.time - (T.first + t.wave * T.period) < T.surge ? t.ids[t.wave % 2] : null;
+    t.nextAt = T.first + (t.wave + 1) * T.period;
+    t.nextId = t.ids[(t.wave + 1) % 2];
+    for (const id of t.ids) {
+      const p = this.puddles.find(q => q.id === id);
+      if (id === t.surging) {
+        const inflow = Math.min(p.capacity / T.rise * dt, Math.max(0, p.capacity - p.water));
+        p.water += inflow;
+        this.initialTotalWater += inflow;
+      } else {
+        const out = Math.min(T.ebb * dt, Math.max(0, p.water - p.capacity * T.floor));
+        p.water -= out;
+        this.initialTotalWater -= out;
+      }
     }
   }
   // Each pad drops an item when its time comes; the next one is due `every` seconds after that item is taken.

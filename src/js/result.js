@@ -177,14 +177,16 @@
     check(ck, 'sub', D.sub, M.sub); check(ck, 'comment', D.comment, M.comment); check(ck, 'tip', D.tip, M.tip); check(ck, 'title', D.titleLines, M.titleLines);
     // M.jingle null (live: play's end banner already played it) = no jingle on page 1
     D.jingle = M.jingle !== undefined ? M.jingle : o;
-    // water: display values and bar pixels both by the largest remainder method. The total is the
-    // stage's initial water (game.mjs initialTotalWater), the bar is 192px = total. ぴったり! only when the
-    // four parts really add up to it (|sum - total| < 0.5); otherwise each part is shown as it is.
+    // water: display values and bar pixels both by the largest remainder method. The total is the match's water
+    // (game.mjs initialTotalWater: the stage's at the start, plus what a bucket or a wave brought in, minus what ebbed
+    // out), the bar is 192px = total. ぴったり! only when the four parts really add up to it (|sum - total| < 0.5, give
+    // or take the float error a tide's many small steps leave: a total a hair under .5 rounds down while the parts sum
+    // to .5); otherwise each part is shown as it is.
     const w = M.water || {};
     D.total = w.total || 1200;
     const vals = WATER_ROWS.map(r => Math.max(0, +w[r.key] || 0));
     const sum = vals.reduce((a, b) => a + b, 0);
-    D.perfect = Math.abs(sum - D.total) < 0.5;
+    D.perfect = Math.abs(sum - D.total) < 0.5 + 1e-6;
     if (!D.perfect) GS.warnOnce('result:water' + ck + sum, '[result] water parts add up to', sum, 'not', D.total, '(no ぴったり!)');
     const shown = largestRemainder(vals, D.perfect ? D.total : R(sum));
     const px = largestRemainder(vals, D.perfect ? 192 : Math.min(192, R((192 * sum) / D.total)));
@@ -777,6 +779,9 @@
       { tip: '先に もどる水を きめよう', record: '△△ 12-11' }],
     ['initial 1500, fractions', { winner: 0, reason: '全滅', time: 12.04, scores: [0, 0], dead: [3, 4, 5], initial: 1500, used: 465, discarded: 37.83, tank: 12.345,
       stats: { 0: { refilled: 47.6, capture: 9.96 } } }, ['win'], { total: 1500, capture: '0.0/0.0', time: '12.0', title: 'じんちの/まもりて' }],
+    // a tide's total, a float error under .5 (rounded down) while the parts sum to a hair over it: still ぴったり!
+    ['tide total, float error', { winner: 0, reason: 'タイムアップ', time: 90, scores: [20, 10], initial: 1180.4999999998663, leak: 1.371e-10 }, ['win'],
+      { total: 1180, perfect: true, water: '470+96+210+404' }],
   ];
   const SELF_LEAK = ['water not conserved', { winner: 0, reason: 'タイムアップ', time: 90, scores: [20, 10], leak: 7 }, ['win'], { perfect: false }];
   function summary(D) {
