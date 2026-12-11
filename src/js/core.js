@@ -37,6 +37,12 @@
     boardA: '#785A40', boardB: '#64492F', boardC: '#876A4C', boardD: '#46321F',
     plaster: '#D2C8AC', plasterHi: '#F0EAD6', beam: '#4A3626', beamHi: '#6A5038', wood: '#A07C50', woodHi: '#C4A070',
     paper: '#F4F0E0', lattice: '#8A6238', sill: '#5A4530',
+    // the checkpoint (the gate lab stage): the meadow, its dots and the shade cast on it; the highway, the back paths
+    // and the sill through the gate (earth, ruts, pebbles); the wall's stone footing; its roof tiles (body, rows,
+    // ridge); the hedge
+    meadowA: '#6A8444', meadowB: '#84A052', meadowDk: '#455A2C', road: '#AE9062', roadDk: '#84683E', roadHi: '#CDB486',
+    stoneDk: '#6C6A60', roof: '#505A6C', roofDk: '#323846', roofHi: '#8A96A8',
+    hedge: '#2E5A2E', hedgeHi: '#4C8040', hedgeDk: '#1E3A20',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -1021,6 +1027,7 @@
         else c.fillRect(F(o.x * scale), F(o.y * scale), Math.max(1, R(o.w * scale)), Math.max(1, R(o.h * scale)));
       }
     } else if (st.look === 'house') drawHouse(c, st, scale, w, h);
+    else if (st.look === 'gate') drawGate(c, st, scale, w, h);
     else {
       const ga = col(st.ground[0]), gb = col(st.ground[1]), forest = big && st.look === 'forest';
       c.fillStyle = ga; c.fillRect(0, 0, w, h);
@@ -1068,14 +1075,145 @@
       if (d < r1 || (d < r2 && ((x + y) & 1) === 0)) c.fillRect(x, y, 1, 1);
     }
   }
-  // ... and over the moss, fallen leaves and tufts of grass strewn by a fixed hash (GS.hash2).
+  // ... and over the moss, fallen leaves and tufts of grass strewn by a fixed hash (strew).
   function forestLitter(c, w, h) {
+    strew(w, h, 0, (x, y, a) => {
+      if (a < .45) { c.fillStyle = PAL.litter; c.fillRect(x, y, 2, 1); }   // a fallen leaf
+      else if (a < .6) { c.fillStyle = PAL.leafDk; tuft(c, x, y); }
+    });
+  }
+  // A spot in each 12 px cell of a w x h map, strewn by a fixed hash (GS.hash2; `seed` shifts the pattern): draw(x, y,
+  // a), a the spot's own 0..1 to pick what lies there (the forest's litter, the checkpoint's grass).
+  function strew(w, h, seed, draw) {
     for (let ty = 0; ty < h; ty += 12) for (let tx = 0; tx < w; tx += 12) {
-      const a = GS.hash2(tx, ty), x = tx + F(GS.hash2(ty, tx) * 10), y = ty + F(a * 10);
-      if (a < .45) { c.fillStyle = PAL.litter; c.fillRect(x, y, 2, 1); }                                   // a fallen leaf
-      else if (a < .6) { c.fillStyle = PAL.leafDk; c.fillRect(x, y, 1, 2); c.fillRect(x + 2, y, 1, 2); c.fillRect(x + 1, y + 1, 1, 1); }   // a tuft
+      const a = GS.hash2(tx + seed, ty);
+      draw(tx + F(GS.hash2(ty, tx + seed) * 10), ty + F(a * 10), a);
     }
   }
+  // a tuft of grass, 3 x 2 px, in the current fill
+  function tuft(c, x, y) { c.fillRect(x, y, 1, 2); c.fillRect(x + 2, y, 1, 2); c.fillRect(x + 1, y + 1, 1, 1); }
+  // The checkpoint look of a map (a stage with look 'gate': the gate lab stage): a meadow (the stage's ground) inside a
+  // hedge (the band no body reaches); a sill of bare earth across the gate on the wall's line, from post to post; the
+  // highway along the zone's row from spawn to spawn, over the sill; a back path round the outer end of each wall; the
+  // wall roofed with tiles (a ridge down its middle) over white plaster, a wooden gate post at its end by the zone. The
+  // banners on the posts are drawn over it (GS.drawGateFlags).
+  const POST = 22;   // a gate post's length (world units) at the wall's end by the zone
+  const FLAG_DK = { blue: 'blueDk', orange: 'orangeDk', plaster: 'stoneDk' };   // a banner colour's dark (its hem and fold)
+  // The gate's walls on a map drawn with `scale`: the obstacles across the centre line (the halves of the middle wall),
+  // each as drawn (x, y, w, h: px, rounded as the other looks' walls are) with the post at its end by the zone (py,
+  // ph: its top and length in px). north: the wall above the zone, its post at its bottom end. The banners use them
+  // too (GS.drawGateFlags), so that each meets its post exactly.
+  function gatePosts(st, scale) {
+    const Z = GS.ZONE, ph = Math.max(2, R(POST * scale));
+    return st.obstacles.filter(o => o.x < Z.x && o.x + o.w > Z.x).map(o => {
+      const north = o.y + o.h / 2 < Z.y, x = R(o.x * scale), y = R(o.y * scale), w = Math.max(1, R(o.w * scale)), h = Math.max(1, R(o.h * scale));
+      return { o, north, x, y, w, h, py: north ? y + h - ph : y, ph };
+    });
+  }
+  function drawGate(c, st, scale, w, h) {
+    const big = scale >= 1 / 4, Z = GS.ZONE, S = v => R(v * scale), HEDGE = 28, posts = gatePosts(st, scale);
+    c.fillStyle = col(st.ground[0]); c.fillRect(0, 0, w, h);
+    c.fillStyle = col(st.ground[1]);
+    if (big) strew(w, h, 7, (x, y, a) => { if (a < .55) tuft(c, x, y); });   // tufts of grass
+    else for (let y = 0; y < h; y += 4) for (let x = (y & 4) ? 2 : 0; x < w; x += 4) c.fillRect(x, y, 1, 1);
+    // the walls' shade on the meadow (not on the sill, drawn next)
+    c.fillStyle = PAL.meadowDk;
+    for (const p of posts) c.fillRect(p.x + (big ? 2 : 1), p.y + (big ? 3 : 1), p.w, p.h);
+    // the sill across the gate, on the wall's line (from post to post): bare earth with a few pebbles, the highway's
+    // colour, so it reads as ground to walk over, not as more wall splitting the zone
+    const north = posts.find(p => p.north).o, south = posts.find(p => !p.north).o;
+    const sx0 = S(north.x), sx1 = S(north.x + north.w), sy0 = S(north.y + north.h), sy1 = S(south.y);
+    c.fillStyle = PAL.road; c.fillRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+    if (big) for (let y = sy0; y < sy1; y++) for (let x = sx0; x < sx1; x++) {
+      const a = GS.hash2(x, y + 5);
+      if (a < .05) { c.fillStyle = PAL.roadDk; c.fillRect(x, y, 1, 1); }
+      else if (a > .95) { c.fillStyle = PAL.roadHi; c.fillRect(x, y, 1, 1); }
+    }
+    // the highway (48 units wide) and the back paths (26 units, round each wall's outer end, fading out at both ends)
+    const band = (x0, x1, yc, half, fade) => {
+      const y0 = S(yc - half), y1 = Math.max(y0 + 1, S(yc + half));
+      for (let x = S(x0); x < S(x1); x++) {
+        const edge = Math.min(x - S(x0), S(x1) - 1 - x);
+        c.fillStyle = PAL.road;
+        if (fade && !big) { if (!(x & 1)) c.fillRect(x, F(yc * scale), 1, 1); continue; }   // small: a dotted trail
+        if (fade && edge < fade) { for (let y = y0; y < y1; y++) if (GS.hash2(x, y) * fade < edge) c.fillRect(x, y, 1, 1); continue; }
+        c.fillRect(x, y0, 1, y1 - y0);
+        if (big) {
+          c.fillStyle = col(st.ground[1]);   // grass overhanging the edges
+          if (GS.hash2(x, y0 + 1) < .35) c.fillRect(x, y0, 1, 1);
+          if (GS.hash2(x, y1 + 3) < .35) c.fillRect(x, y1 - 1, 1, 1);
+        }
+      }
+    };
+    band(0, 1200, Z.y, 24, 0);
+    for (const p of posts) band(450, 750, p.north ? (HEDGE + p.o.y) / 2 : (p.o.y + p.o.h + 720 - HEDGE) / 2, 13, 14);
+    if (big) {   // the highway's ruts and pebbles
+      const yc = S(Z.y);
+      for (let x = 0; x < w; x++) {
+        c.fillStyle = PAL.roadDk;
+        if ((x % 9) < 6) { c.fillRect(x, yc - 4, 1, 1); c.fillRect(x, yc + 3, 1, 1); }
+        if (GS.hash2(x, 31) < .12) { c.fillStyle = PAL.roadHi; c.fillRect(x, yc - 7 + F(GS.hash2(31, x) * 14), 1, 1); }
+      }
+    }
+    // the hedge round the field
+    const hb = Math.max(1, S(HEDGE));
+    c.fillStyle = PAL.hedge;
+    c.fillRect(0, 0, w, hb); c.fillRect(0, h - hb, w, hb); c.fillRect(0, 0, hb, h); c.fillRect(w - hb, 0, hb, h);
+    if (big) {
+      c.fillStyle = PAL.hedgeDk;   // its shade on the field side, leaves catching the light
+      c.fillRect(hb, hb, w - 2 * hb, 1); c.fillRect(hb, hb, 1, h - 2 * hb);
+      c.fillStyle = PAL.hedgeHi;
+      for (let y = 0; y < h; y += 3) for (let x = (y * 7) % 5; x < w; x += 5) {
+        if ((x < hb || x >= w - hb || y < hb || y >= h - hb) && GS.hash2(x, y) < .6) c.fillRect(x, y, 2, 1);
+      }
+    }
+    // the wall: outline, tiled roof with its ridge, the plaster face at its bottom end; then the posts
+    for (const p of posts) {
+      const { x, y, w: ow, h: oh, py, ph } = p;
+      if (!big) {
+        c.fillStyle = PAL.roof; c.fillRect(x, y, ow, oh);
+        c.fillStyle = PAL.roofHi; c.fillRect(x + (ow >> 1), y, 1, oh);
+        c.fillStyle = PAL.plaster; c.fillRect(x, y + oh - 1, ow, 1);
+        c.fillStyle = PAL.wood; c.fillRect(x - 1, py, ow + 2, ph);
+        continue;
+      }
+      const side = sideOf(oh), top = oh - side, ridge = x + (ow >> 1) - 1;
+      c.fillStyle = PAL.ink; c.fillRect(x - 1, y - 1, ow + 2, oh + 2);
+      c.fillStyle = PAL.roof; c.fillRect(x, y, ow, top);
+      c.fillStyle = PAL.roofDk;
+      for (let j = 2; j < top; j += 3) { c.fillRect(x, y + j, ridge - x, 1); c.fillRect(ridge + 2, y + j, x + ow - ridge - 2, 1); }
+      c.fillRect(x, y, 1, top); c.fillRect(x + ow - 1, y, 1, top);   // the eaves
+      c.fillStyle = PAL.roofHi; c.fillRect(ridge, y, 2, top);
+      c.fillStyle = PAL.plaster; c.fillRect(x, y + top, ow, side);
+      c.fillStyle = PAL.plasterHi; c.fillRect(x, y + top, ow, 1);
+      c.fillStyle = PAL.stoneDk; c.fillRect(x, y + oh - 1, ow, 1);
+      // the gate post: a squared wooden post with a dark cap, its end face wood too
+      c.fillStyle = PAL.ink; c.fillRect(x - 2, py - 1, ow + 4, ph + 2);
+      c.fillStyle = PAL.wood; c.fillRect(x - 1, py, ow + 2, ph);
+      c.fillStyle = PAL.woodHi; c.fillRect(x - 1, py, ow + 2, 1); c.fillRect(x - 1, py, 1, ph);
+      c.fillStyle = PAL.beam; c.fillRect(x + 1, py + 2, ow - 2, 2);    // the cap's band
+      if (p.north) { c.fillRect(x - 1, py + ph - side, ow + 2, side); c.fillStyle = PAL.beamHi; c.fillRect(x - 1, py + ph - side, ow + 2, 1); }
+      else c.fillRect(x - 1, py + ph - 2, ow + 2, 2);
+    }
+  }
+  // The banners on the gate posts (a stage with look 'gate'), over a map drawn at (ox, oy) with `scale` (from 1/4 up):
+  // off-white (plaster) while the zone is neutral, the holder's colour while one holds it, half blue and half orange
+  // while it is contested (no blinking); each flies over the wall just behind its post, away from the gate, its fold
+  // flapping (standing still under reduced motion). Placed with the map's own rounding, so it meets its post exactly.
+  GS.drawGateFlags = function (c, st, ox, oy, scale, state, frame) {
+    if (scale < 1 / 4) return;
+    // the banner's west and east halves (blue and orange while contested), each with its dark (FLAG_DK: hem, fold)
+    const west = state === 'blue' || state === 'contest' ? 'blue' : state === 'orange' ? 'orange' : 'plaster', east = state === 'contest' ? 'orange' : west;
+    const flap = GS.state.reduced ? 0 : GS.alt(frame || 0, 16) ? 1 : 0;
+    for (const p of gatePosts(st, scale)) {
+      const fx = R(ox) + p.x + (p.w >> 1) - 3, y = R(oy) + (p.north ? p.py - 11 : p.py + p.ph + 1);
+      c.fillStyle = PAL.ink; c.fillRect(fx - 1, y - 1, 8, 12);
+      c.fillStyle = PAL[west]; c.fillRect(fx, y, 3, 10); c.fillStyle = PAL[FLAG_DK[west]]; c.fillRect(fx, y + 9, 3, 1);
+      c.fillStyle = PAL[east]; c.fillRect(fx + 3, y, 3, 10); c.fillStyle = PAL[FLAG_DK[east]]; c.fillRect(fx + 3, y + 9, 3, 1); c.fillRect(fx + 5 - flap, y + 1, 1 + flap, 9);
+      c.fillStyle = PAL.beam; c.fillRect(fx, y - 1, 6, 1);   // the crossbar it hangs from
+    }
+  };
+
   // The mansion look of a map (a stage with look 'house': the rooms lab stage): a floor of boards; plaster walls on a
   // wooden base, which join where they touch (no outline, light edge or base where a wall goes on); wooden posts
   // and chests (the obstacles up to 40 units a side). Its doors are drawn over it (GS.drawDoors).
@@ -1730,6 +1868,12 @@
     timber: [{ w: 'sq', f: 260, f1: 150, d: 5, g: 0.3 }, { w: 'noise', d: 6, lp: 2000, at: 3, g: 0.5 }, { w: 'noise', d: 14, lp: 600, at: 8, g: 0.9 },
       { w: 'tri', f: 110, f1: 45, d: 12, at: 9, g: 1.2 }],
     sprout: [{ w: 'tri', f: 660, f1: 990, d: 5, g: 0.4 }, { w: 'tri', f: 990, f1: 1320, d: 6, at: 5, g: 0.35 }, { w: 'noise', d: 6, lp: 3000, at: 4, g: 0.15 }],
+    // the gate lab stage: the wooden clappers (拍子木) in place of the capture chime as the gate changes hands, rising
+    // when BLUE takes it and falling when ORANGE does, like the chime
+    clack: [{ w: 'noise', d: 2, lp: 5200, g: 0.7 }, { w: 'tri', f: 1320, f1: 1180, d: 3, g: 0.9 },
+      { w: 'noise', d: 2, lp: 5200, at: 10, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 4, at: 10, g: 0.9 }],
+    clackEnemy: [{ w: 'noise', d: 2, lp: 5200, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 3, g: 0.9 },
+      { w: 'noise', d: 2, lp: 5200, at: 10, g: 0.7 }, { w: 'tri', f: 1320, f1: 1180, d: 4, at: 10, g: 0.9 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

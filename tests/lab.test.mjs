@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import * as rules from '../src/game.mjs';
 import { romChars, romWidth } from '../fonts.mjs';
 
-const { Game, STAGES, LAB_STAGES, AI_LEVELS, stageById } = rules;
+const { Game, STAGES, LAB_STAGES, AI_LEVELS, ZONE, stageById, distance } = rules;
 
 test('the regular stages stay the five of the stage select, in their unlock order', () => {
   assert.deepEqual(STAGES.map(s => s.id), ['tutorial', 'lanes', 'alleys', 'maze', 'special']);
@@ -58,15 +58,17 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
-  // the rooms stage: the only one with sliding doors (GS.drawDoors); it and the forest have a look of their own (the
-  // mansion; the forest's floor and trees, core.js)
+  // the rooms stage: the only one with sliding doors (GS.drawDoors); it, the forest and the gate have a look of their
+  // own (the mansion; the forest's floor and trees; the checkpoint's meadow, highway, roofed wall and gate posts,
+  // core.js)
   const ownLook = [...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.doors.length || s.look !== null);
-  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest']]);
+  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate']]);
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'rooms').doors.map(d => ({ ...d })), stageById('rooms').doors);
   const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8');
-  // their hints (play.js TXT.door, TXT.forest, written out here: change both together)
+  // their hints (play.js TXT.door, TXT.forest, TXT.gate, written out here: change both together)
   const hints = { rooms: ['ふすまは ちかづくと ひらく!', 'とじた ふすまは 弾を とめる!'],
-    forest: ['きは うつと たおれる!', 'たおれた きは また はえる!', 'ロングで 1れつ なぎたおせ!'] };
+    forest: ['きは うつと たおれる!', 'たおれた きは また はえる!', 'ロングで 1れつ なぎたおせ!'],
+    gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'] };
   for (const [id, lines] of Object.entries(hints)) for (const line of lines) {
     assert.ok(play.includes(`'${line}'`), `play.js has the line: ${line}`);
     await fitsRom(line, id);
@@ -76,6 +78,26 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
   const beach = GS.LAB_STAGES.find(s => s.id === 'tide');
   assert.deepEqual(stageById('tide').tide.map(id => beach.pools.find(p => p.id === id).dir), ['北', '南']);
   for (const line of ['▲北に なみが くる!', '▼南に なみが くる!', 'なみは 北と南に 交代で くる']) await fitsRom(line, 'tide');
+});
+
+test('gate: the wall splits the field; a body crosses the centre line only in the gate (the zone) or on a back path', () => {
+  const g = new Game(1, 'gate'), open = [];
+  for (let y = 0; y <= 720; y += 2) if (g.validPosition(600, y)) open.push(y);
+  const runs = open.reduce((r, y) => (r.length && y - r.at(-1).at(-1) === 2 ? r.at(-1).push(y) : r.push([y]), r), []);
+  // the top back path, the gate (inside the zone) and the bottom one, nothing else
+  assert.equal(runs.length, 3);
+  assert.ok(runs[0][0] >= 44 && runs[0].at(-1) <= 100, 'the top back path');
+  assert.ok(runs[1].every(y => distance({ x: 600, y }, ZONE) < ZONE.r), 'the gate lies inside the zone');
+  assert.ok(runs[2][0] >= 620, 'the bottom back path');
+  // each back path is open from end to end and wider than a body (two can pass), round the wall's outer end
+  for (const run of [runs[0], runs[2]]) {
+    assert.ok(run.at(-1) - run[0] >= 40, `a back path ${run[0]}-${run.at(-1)} is two bodies wide`);
+    const y = (run[0] + run.at(-1)) / 2;
+    for (let x = 44; x <= 1156; x += 4) assert.ok(g.validPosition(x, y), `the back path at y ${y} is open at x ${x}`);
+  }
+  // nothing stands in either half but the wall: no screens, sand, trees or doors
+  assert.equal(stageById('gate').obstacles.length, 2);
+  assert.deepEqual([g.blocks.length, g.doors.length], [0, 0]);
 });
 
 // app.mjs in a stand-in page: `search` is the URL's query. Returns GS.app, every savePrefs call (saved) and every

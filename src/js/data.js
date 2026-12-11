@@ -85,6 +85,16 @@
       descRom: ['きは うつと たおれる', 'たおれた きは 20秒で はえる!', '陣地を かこむ いわは のこる!'],
       ground: ['floorA', 'floorB'],
     },
+    // look 'gate': its ground is a meadow (grass and its dots), core.js lays the highway through the gate, the back
+    // paths and the hedge round the field on it, and draws the wall as a roofed wall with a gate post at each end by the
+    // zone
+    gate: {
+      nameRom: ['まんなかの', 'せきしょ'], levelRom: 'じっけん', look: 'gate',
+      descRom: ['中央の かべで 東西に', 'わかれる。 せきしょの もんを', 'とるか うら道を まわるか!'],
+      ground: ['meadowA', 'meadowB'],
+      // Each team's two pools lie on its own side, so two of them are west of the zone: named by corner.
+      poolNames: BY_CORNER,
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------

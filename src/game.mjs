@@ -209,6 +209,14 @@ export const LAB_STAGES = [
     grid:true, obstacles:gridCells(FOREST, 'R'), blocks:gridCells(FOREST, 'S'), regrow:20,
     pools:placePools([[170,612,0],[1030,108,Math.PI],[600,102,0],[600,618,Math.PI]], [1.7, 3.3], true),
     taps:[[330,630],[870,90],[410,90],[790,630]]},
+  // A checkpoint: a wall down the middle splits the field into the two teams' halves; the way across is the zone itself
+  // (the gate, between the wall's two halves) or a back path along the top or bottom edge. Each team's two pools lie on
+  // its own side. Nothing else stands in a half: cover beside the zone became where its team hid and kept watch, and
+  // the zone stood empty half the match.
+  {id:'gate', name:'まんなかの関所', level:'じっけん', difficulty:2, description:'中央の壁で東西に分かれる関所。陣地が門で、上下に裏道がある。',
+    obstacles:mirrored([{x:585,y:100,w:30,h:175}]),
+    pools:placePools([[200,570,0],[1000,150,Math.PI],[320,140,0],[880,580,Math.PI]], [2.2, 5.1], true),
+    taps:[[360,610],[840,110],[500,175],[700,545]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).

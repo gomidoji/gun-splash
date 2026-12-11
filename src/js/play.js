@@ -32,7 +32,7 @@
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
   // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1 };
+  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -855,6 +855,7 @@
     const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE;
     L.bg1.drawImage(GS.mapCanvas(stage, SC), ox, oy);
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);
+    if (GS.stage(stage).look === 'gate') GS.drawGateFlags(L.bg1, GS.stage(stage), ox, oy, SC, s.zone, f);   // the banners on the gate posts
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, s.trees);   // sand (live), over the zone's ring (the fort); a forest's trees
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
     GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
@@ -1389,6 +1390,9 @@
     tideTip: (a, b) => 'なみは ' + a + 'と' + b + 'に 交代で くる',
     // a stage with sliding doors: its hints at the start (tests/lab.test.mjs checks that they fit the ROM)
     door: ['ふすまは ちかづくと ひらく!', 'とじた ふすまは 弾を とめる!'],
+    // the checkpoint (a stage with look 'gate'): its hints at the start (tests/lab.test.mjs checks that they fit the
+    // ROM)
+    gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'],
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1766,9 +1770,11 @@
         if (cur && cur.kind === 'capture' && cur.text === text) { v.msg.q = v.msg.q.filter(m => m.kind !== 'capture'); return; }
         pushMsg(v, 'capture', text, tone, extra);
       };
+      // the checkpoint (a stage with look 'gate'): the wooden clappers in place of the chime as the gate changes hands
+      const clap = GS.stage(v.stage).look === 'gate';
       if (!demo) {
-        if (v.zone === 'blue') sayZone(TXT.blue, 'blue', { sfx: 'capture' });
-        else if (v.zone === 'orange') sayZone(TXT.orange, 'orange', { sfx: 'captureEnemy' });
+        if (v.zone === 'blue') sayZone(TXT.blue, 'blue', { sfx: clap ? 'clack' : 'capture' });
+        else if (v.zone === 'orange') sayZone(TXT.orange, 'orange', { sfx: clap ? 'clackEnemy' : 'captureEnemy' });
         else if (v.zone === 'contest') sayZone(TXT.contest, 'std');
         else if (prev !== 'neutral') sayZone(TXT.neutral, 'std');
       }
@@ -1776,8 +1782,9 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand, drop pads and sliding doors: once; the forest's long-barrel line once YOU holds it; a
-  // tide: its rule once, then each wave as it comes and lands); then keep the values the next step compares with
+  // line, a stage's own (sand, drop pads, sliding doors and the checkpoint: once; the forest's long-barrel line once
+  // YOU holds it; a tide: its rule once, then each wave as it comes and lands); then keep the values the next step
+  // compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1808,6 +1815,8 @@
       if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
       // a stage with sliding doors: its hints, once
       if (v.doors.length && !v.tips.door && v.f > CD_MSG) { v.tips.door = 1; pushMsg(v, 'tip', TXT.door[0], 'std'); pushMsg(v, 'door', TXT.door[1], 'std'); }
+      // the checkpoint: its hints, once
+      if (GS.stage(v.stage).look === 'gate' && !v.tips.gate && v.f > CD_MSG) { v.tips.gate = 1; pushMsg(v, 'tip', TXT.gate[0], 'std'); pushMsg(v, 'gate', TXT.gate[1], 'std'); }
       const tide = g.tide;
       if (tide && v.f > CD_MSG) {
         // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line
