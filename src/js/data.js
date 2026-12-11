@@ -95,6 +95,13 @@
       // Each team's two pools lie on its own side, so two of them are west of the zone: named by corner.
       poolNames: BY_CORNER,
     },
+    // look 'spring': its ground is moss; core.js lays a stone-rimmed basin under each spring (a pool that wells up),
+    // and play.js draws the water welling up at the middle of each
+    spring: {
+      nameRom: ['わきでる', 'いずみ'], levelRom: 'じっけん', look: 'spring',
+      descRom: ['陣地の 上と下は いずみ', 'くんでも くんでも わきでる', 'でも 水の中は おそくなる!'],
+      ground: ['mossA', 'mossB'],
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -137,7 +144,7 @@
   // fresh objects (game.mjs caches the outline per pool object, in a WeakMap; its own objects stay untouched)
   function pool(src, initial) {
     return { id: src.id, x: src.x, y: src.y, rx: src.rx, ry: src.ry, angle: src.angle, phase: src.phase,
-      capacity: src.capacity, initial, slow: src.slow };
+      capacity: src.capacity, initial, slow: src.slow, well: src.well || 0 };
   }
   function taps(list) { return list.map(([x, y], i) => ({ x, y, pool: i })); }
 
@@ -169,7 +176,7 @@
   // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES / GS.LAB_STAGES from
   // the game.mjs namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty,
   // special, lab, tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase,
-  // capacity, initial, slow, dir, label }], taps: [{ x, y, pool }], ground, look, doors }.
+  // capacity, initial, slow, well, dir, label }], wetZone, taps: [{ x, y, pool }], ground, look, doors }.
   // Initial pool water and the spawn points are read from a fresh probe Game per stage (they live in
   // Game.reset, not in an export).
   GS.setGameData = function (rules) {
@@ -209,6 +216,10 @@
         // sand (the special stage, the forest lab stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
         blocks: (s.blocks || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
         pools,
+        // a spring (a pool that wells up, so its water stays) reaches into the zone (at full): play.js draws the zone's
+        // ring and fill over its water too. (The alleys' pools reach in as well, but they run dry; they keep the zone
+        // under them, as published.)
+        wetZone: pools.some(p => p.well && rules.puddleOutline(p, 1).some(v => rules.distance(v, ZONE) < ZONE.r)),
         taps: taps(s.taps || []),
         ground: rom.ground.slice(),
         // how the map is drawn (null: the plain ground and walls); sliding doors, drawn over it by GS.drawDoors

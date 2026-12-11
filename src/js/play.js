@@ -32,7 +32,7 @@
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
   // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1 };
+  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -744,6 +744,38 @@
     }
   }
 
+  // the springs (pools that well up: the spring lab stage): at the middle of each the water welling up, a boil of light
+  // flecks and, while it fills (below its capacity), two rings spreading out from it; under reduced motion the
+  // flecks stand still and one ring stays put
+  const SPRING_RING = Array.from({ length: 16 }, (_, k) => [Math.cos(k / 16 * Math.PI * 2), Math.sin(k / 16 * Math.PI * 2)]);   // a ring's dots (unit circle)
+  const SPRING_FLECKS = [[-2, -1], [2, -1], [1, 1], [-2, 1]];   // the boil's flecks about the middle (px)
+  function drawSprings(c, s, st, ox, oy, f) {
+    const red = GS.state.reduced;
+    for (const i of s.springs) {
+      const q = s.pools[i], p = st.pools[i];
+      if (!(q.level > 0)) continue;
+      const cx = R(ox + p.x * SC), cy = R(oy + p.y * SC);
+      const rings = red ? [.5] : q.water < q.capacity - 1e-6 ? [(f % 48) / 48, ((f + 24) % 48) / 48] : [];
+      for (const t of rings) {   // a ring: 16 dots on a flat ellipse, every other one gone as it fades
+        const r = 3 + t * 7;
+        SPRING_RING.forEach(([ux, uy], k) => { if (t < .6 || (k & 1) === 0) GS.px(c, cx + ux * r, cy + uy * r * .6, 'waterHi'); });
+      }
+      const b = red ? 0 : F(f / 8) % 4;
+      GS.rect(c, cx - 1, cy - 1, 2, 2, 'waterHi');
+      SPRING_FLECKS.forEach(([dx, dy], k) => { if (k !== b) GS.px(c, cx + dx, cy + dy, 'white'); });
+    }
+  }
+  // where a spring reaches into the zone (wetZone), the zone's ring and fill once more over the water: on bg2, only on
+  // its pixels (source-atop), so the water hides neither, and they ripple with it and go through the match end's
+  // mosaic and dim with the rest of the field
+  let wetBuf = null;
+  function zoneOverWater(c, ox, oy, s, f) {
+    if (!wetBuf) wetBuf = GS.makeCanvas(c.canvas.width, c.canvas.height);
+    const w = wetBuf.getContext('2d');
+    w.clearRect(0, 0, wetBuf.width, wetBuf.height);
+    GS.drawZone(w, ox, oy, SC, s.zone, f);
+    c.globalCompositeOperation = 'source-atop'; c.drawImage(wetBuf, 0, 0); c.globalCompositeOperation = 'source-over';
+  }
   function drawParts(c, s, f) {
     for (const p of s.parts) {
       const k = f - p.t0;
@@ -852,15 +884,17 @@
 
   function drawField(L, s, o) {
     o = o || {};
-    const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE;
+    const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE, st = GS.stage(stage);
     L.bg1.drawImage(GS.mapCanvas(stage, SC), ox, oy);
-    GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);
-    if (GS.stage(stage).look === 'gate') GS.drawGateFlags(L.bg1, GS.stage(stage), ox, oy, SC, s.zone, f);   // the banners on the gate posts
+    GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);   // the zone's ring on the map (over a spring's water too: zoneOverWater)
+    if (st.look === 'gate') GS.drawGateFlags(L.bg1, st, ox, oy, SC, s.zone, f);   // the banners on the gate posts
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, s.trees);   // sand (live), over the zone's ring (the fort); a forest's trees
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
     GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
     if (s.waves) drawSea(L.bg2, ox, oy, f);
     GS.drawPuddles(L.bg2, stage, s.pools.map(p => p.level), ox, oy, SC, f);
+    if (s.springs) drawSprings(L.bg2, s, st, ox, oy, f);
+    if (st.wetZone) zoneOverWater(L.bg2, ox, oy, s, f);
     GS.fx.wave = GS.state.reduced ? null : { y0: FY0, y1: FY1, amp: 1, period: 32, phase: F(f / 2) };
     const c = L.obj;
     if (s.waves) drawWaves(c, s, ox, oy, f);   // a wave (under the pump art at the wall's ends)
@@ -1393,6 +1427,8 @@
     // the checkpoint (a stage with look 'gate'): its hints at the start (tests/lab.test.mjs checks that they fit the
     // ROM)
     gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'],
+    // a stage with springs (v.springs): its hints at the start (tests/lab.test.mjs checks that they fit the ROM)
+    spring: ['上と下の いずみは 枯れない!', '陣地の 水でも ダメージ×2!'],
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1455,6 +1491,8 @@
       pads: g.pads, padIn: [],
       // the sliding doors (a stage with doors): g: the Game's; open: as last seen; slide: 0 shut .. 1 open, as drawn
       doors: g.doors.map(d => ({ g: d, x: d.x, y: d.y, w: d.w, h: d.h, open: d.open, slide: d.open ? 1 : 0 })),
+      // the springs (pools that well up: game.mjs well), by index in pools (null without one): see drawSprings
+      springs: g.puddles.some(p => p.well) ? g.puddles.flatMap((p, i) => (p.well ? [i] : [])) : null,
       // a stage with a tide (null without one): each pool's wave (see syncView, drawWaves), its pool's x (map px) and
       // side (top: on the north edge); the last wave announced, the last one heard arriving and the last one landed
       // (-1: none yet)
@@ -1499,9 +1537,9 @@
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
-    // a tide brings water in and takes it out (game.mjs TIDE_RULES): the field total follows it, rounded up as the
-    // field water is, so the pause screen never shows more water than there was
-    if (g.tide) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - 1e-7);
+    // a tide brings water in and takes it out (game.mjs TIDE_RULES), a spring wells up: the field total follows them,
+    // rounded up as the field water is, so the pause screen never shows more water than there was
+    if (g.tide || v.springs) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - 1e-7);
     v.padIn = g.pads.map(p => (p.dropAt === null ? -1 : p.dropAt - g.time));
     if (v.waves) {
       // ph: 0..1 over the warning before the next wave, 1..2 while a wave fills its pool, 2..3 over WAVE_AFTER seconds
@@ -1731,12 +1769,13 @@
 
   // pools running dry (the compass name from data.js)
   // A pump trickling into a pool that is being drained empties it again and again: announce (and blink the
-  // radar) once, then again only after the pool held 20% of its capacity.
+  // radar) once, then again only after the pool held 20% of its capacity. A spring (well) is never announced: it
+  // wells up again at once.
   function matchPools(v, g, demo) {
     const f = v.f;
     g.puddles.forEach((p, i) => {
       if (p.water >= p.capacity * 0.2) v.dryArmed[i] = true;
-      if (v.poolW[i] > 0 && p.water <= 0 && v.dryArmed[i]) {
+      if (v.poolW[i] > 0 && p.water <= 0 && v.dryArmed[i] && !p.well) {
         v.dryArmed[i] = false; v.dryAt[i] = f;
         if (!demo) pushMsg(v, 'dry', TXT.dry(poolDir(v.stage, i)), 'std', { sfx: 'dry' });
       }
@@ -1782,8 +1821,8 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand, drop pads, sliding doors and the checkpoint: once; the forest's long-barrel line once
-  // YOU holds it; a tide: its rule once, then each wave as it comes and lands); then keep the values the next step
+  // line, a stage's own (sand, drop pads, sliding doors, the checkpoint and springs: once; the forest's long-barrel line
+  // once YOU holds it; a tide: its rule once, then each wave as it comes and lands); then keep the values the next step
   // compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
@@ -1813,10 +1852,13 @@
         v.tips.long = 1; pushMsg(v, 'long', TXT.forest[2], 'std');
       }
       if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
-      // a stage with sliding doors: its hints, once
-      if (v.doors.length && !v.tips.door && v.f > CD_MSG) { v.tips.door = 1; pushMsg(v, 'tip', TXT.door[0], 'std'); pushMsg(v, 'door', TXT.door[1], 'std'); }
-      // the checkpoint: its hints, once
-      if (GS.stage(v.stage).look === 'gate' && !v.tips.gate && v.f > CD_MSG) { v.tips.gate = 1; pushMsg(v, 'tip', TXT.gate[0], 'std'); pushMsg(v, 'gate', TXT.gate[1], 'std'); }
+      // a stage's two hints TXT[k], once: the first as a tip, the second as a line of its own kind k (MPRIO)
+      const stageHints = k => {
+        if (!v.tips[k] && v.f > CD_MSG) { v.tips[k] = 1; pushMsg(v, 'tip', TXT[k][0], 'std'); pushMsg(v, k, TXT[k][1], 'std'); }
+      };
+      if (v.doors.length) stageHints('door');                      // sliding doors
+      if (GS.stage(v.stage).look === 'gate') stageHints('gate');   // the checkpoint
+      if (v.springs) stageHints('spring');                         // springs
       const tide = g.tide;
       if (tide && v.f > CD_MSG) {
         // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line

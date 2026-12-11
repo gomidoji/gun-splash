@@ -43,6 +43,10 @@
     meadowA: '#6A8444', meadowB: '#84A052', meadowDk: '#455A2C', road: '#AE9062', roadDk: '#84683E', roadHi: '#CDB486',
     stoneDk: '#6C6A60', roof: '#505A6C', roofDk: '#323846', roofHi: '#8A96A8',
     hedge: '#2E5A2E', hedgeHi: '#4C8040', hedgeDk: '#1E3A20',
+    // the spring (the spring lab stage): the moss, its dots and the lush moss round a basin; the basin's wet bed and
+    // its pebbles; the stones of its rim
+    mossA: '#3F6B48', mossB: '#5C8A54', mossDk: '#2C5038', basin: '#4A4A38', basinHi: '#6A6650',
+    stone: '#9A9A8C', stoneHi: '#C8C8B8',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -1040,6 +1044,7 @@
         for (let y = 0; y < h; y += 4) for (let x = (y & 4) ? 2 : 0; x < w; x += 4) c.fillRect(x, y, 1, 1);
       }
       if (forest) forestLitter(c, w, h);
+      if (st.look === 'spring') springBasins(c, st, scale, big);
       for (const o of st.obstacles) {
         const x = R(o.x * scale), y = R(o.y * scale), ow = Math.max(1, R(o.w * scale)), oh = Math.max(1, R(o.h * scale));
         if (big) {
@@ -1092,6 +1097,49 @@
   }
   // a tuft of grass, 3 x 2 px, in the current fill
   function tuft(c, x, y) { c.fillRect(x, y, 1, 2); c.fillRect(x + 2, y, 1, 2); c.fillRect(x + 1, y + 1, 1, 1); }
+  // The spring look of a map (a stage with look 'spring': the spring lab stage), on its moss before the walls: under
+  // each spring (a pool that wells up: data.js well) a basin the pool's full size, a bed of wet earth and pebbles that
+  // shows as the water goes down, rimmed with stones (two 2 px cells deep from 1/4 up, staggered like a dry-stone wall;
+  // a row of 1 px below) and lush moss round the rim. GS.drawPuddles draws the water over the bed, play.js the welling.
+  function springBasins(c, st, scale, big) {
+    const g = big ? 2 : 1, rim = big ? 2 : 1, moss = big ? 2 : 1;
+    for (const p of st.pools) {
+      if (!p.well) continue;
+      // all in cells (g px; g is 1 or 2, so the outline in cells rasterises exactly as it does in px): the pool's full
+      // outline, a box round it with room for the rings, the cell (x0, y0) at its top left
+      const poly = poolOutline(p, 1, scale / g);
+      let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+      for (const [x, y] of poly) { mnx = Math.min(mnx, x); mny = Math.min(mny, y); mxx = Math.max(mxx, x); mxy = Math.max(mxy, y); }
+      const m = rim + moss + 1, x0 = F(mnx) - m, y0 = F(mny) - m, cw = Math.ceil(mxx) - x0 + m + 1, ch = Math.ceil(mxy) - y0 + m + 1;
+      // D: a cell's ring round the bed (0: the bed; 1, 2, ...: rings out from it, by any of its 8 neighbours)
+      const D = rasterPoly(poly, x0, y0, cw, ch, 1).map(b => (b ? 0 : 255));
+      const N8 = [-cw - 1, -cw, -cw + 1, -1, 1, cw - 1, cw, cw + 1];   // a cell's 8 neighbours (offsets in D)
+      for (let r = 1; r <= rim + moss; r++) for (let j = 1; j < ch - 1; j++) for (let i = 1; i < cw - 1; i++) {
+        const k = j * cw + i;
+        if (D[k] === 255 && N8.some(d => D[k + d] === r - 1)) D[k] = r;
+      }
+      const isRim = (i, j) => i >= 0 && j >= 0 && i < cw && j < ch && D[j * cw + i] >= 1 && D[j * cw + i] <= rim;
+      for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+        const d = D[j * cw + i], x = (x0 + i) * g, y = (y0 + j) * g;
+        if (d === 0) c.fillStyle = big && GS.hash2(x, y + 3) < .16 ? PAL.basinHi : PAL.basin;   // the bed, its pebbles
+        else if (d <= rim) {
+          // a stone of the rim: 2 x 2 cells, every other row of them shifted by a cell (sj: its row, si: its place in
+          // the row); from 1/4 up some catch the light, and a joint (a dark line) runs along each one's last column
+          // and last row, and where the rim ends
+          const sj = j >> 1, si = (i + (sj & 1)) >> 1;
+          c.fillStyle = big && GS.hash2(sj, si) < .45 ? PAL.stoneHi : PAL.stone;
+          c.fillRect(x, y, g, g);
+          if (!big) continue;
+          c.fillStyle = PAL.stoneDk;
+          if ((i + sj) & 1 || !isRim(i + 1, j)) c.fillRect(x + g - 1, y, 1, g);
+          if (j & 1 || !isRim(i, j + 1)) c.fillRect(x, y + g - 1, g, 1);
+          continue;
+        } else if (d < rim + moss || (d === rim + moss && ((i + j) & 1) === 0)) c.fillStyle = PAL.mossDk;   // the moss, its outer ring dithered
+        else continue;
+        c.fillRect(x, y, g, g);
+      }
+    }
+  }
   // The checkpoint look of a map (a stage with look 'gate': the gate lab stage): a meadow (the stage's ground) inside a
   // hedge (the band no body reaches); a sill of bare earth across the gate on the wall's line, from post to post; the
   // highway along the zone's row from spawn to spawn, over the sill; a back path round the outer end of each wall; the
@@ -1510,7 +1558,8 @@
 
   // puddle outline: game.mjs puddleShape (64 points about the centre and the farthest one's distance, cached per pool)
   function poolOutline(p, f, scale) { return GS.RULES.puddleShape(p).points.map(v => [(p.x + v.x * f) * scale, (p.y + v.y * f) * scale]); }
-  // Rasterise polygon (map-pixel coords) onto a grid of cell size g aligned to the map origin.
+  // Rasterise polygon (map-pixel coords, or cells with g = 1: springBasins) onto a grid of cell size g aligned to the
+  // map origin.
   function rasterPoly(poly, x0, y0, w, h, g) {
     const M = new Uint8Array(w * h);
     for (let cy = F(y0 / g) * g; cy < y0 + h; cy += g) {

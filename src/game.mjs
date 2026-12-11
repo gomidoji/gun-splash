@@ -217,6 +217,15 @@ export const LAB_STAGES = [
     obstacles:mirrored([{x:585,y:100,w:30,h:175}]),
     pools:placePools([[200,570,0],[1000,150,Math.PI],[320,140,0],[880,580,Math.PI]], [2.2, 5.1], true),
     taps:[[360,610],[840,110],[500,175],[700,545]]},
+  // The big pools reach into the zone from above and below: the zone's rim is water, so a holder can drink there,
+  // slowed and still taking double damage. They are springs (`well`): without them the two were drunk dry in half a
+  // minute, and with the water gone the teams went home to drink and left the zone empty (half the matches ran out
+  // of time). Their pumps stand on the centre line, as far from either spawn.
+  {id:'spring', name:'わきでるいずみ', level:'じっけん', difficulty:2, description:'陣地の上と下に、水がわき出るいずみ。陣地にいながら補給できるが、水の中では足がおそくなる。',
+    obstacles:mirrored([{x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80},{x:400,y:300,w:30,h:120},
+      {x:330,y:160,w:110,h:30},{x:330,y:530,w:110,h:30}]),
+    pools:placePools([[190,560,0],[1010,160,Math.PI],[600,262,0],[600,458,Math.PI]], [3.6, .9], true).map((p, i) => i < 2 ? p : {...p, well:4}),
+    taps:[[340,590],[860,130],[600,140],[600,580]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -1329,6 +1338,7 @@ export class Game {
     this.operateTaps(live, dt);
     this.refillFromPuddles(live, dt);
     if (this.tide) this.moveTide(dt);
+    this.wellUp(dt);
     this.collectItems(live);
     if (this.relightAt.length) this.relightBlocks();
     if (this.pads.length) this.dropItems();
@@ -1663,16 +1673,25 @@ export class Game {
     t.nextId = t.ids[(t.wave + 1) % 2];
     for (const id of t.ids) {
       const p = this.puddles.find(q => q.id === id);
-      if (id === t.surging) {
-        const inflow = Math.min(p.capacity / T.rise * dt, Math.max(0, p.capacity - p.water));
-        p.water += inflow;
-        this.initialTotalWater += inflow;
-      } else {
+      if (id === t.surging) this.pourIn(p, p.capacity / T.rise * dt);
+      else {
         const out = Math.min(T.ebb * dt, Math.max(0, p.water - p.capacity * T.floor));
         p.water -= out;
         this.initialTotalWater -= out;
       }
     }
+  }
+  // Springs (a pool with `well`: the water a second it wells up with): each wells up, to its capacity, so drunk dry it
+  // never stays dry. The water is new to the match, as a wave's is (pourIn).
+  wellUp(dt) {
+    for (const p of this.puddles) if (p.well) this.pourIn(p, p.well * dt);
+  }
+  // New water from outside the match (a wave, a spring) into pool p: `amount`, up to its capacity. initialTotalWater
+  // follows it (as for the bucket item), so used + discarded + tanks + sources still add up.
+  pourIn(p, amount) {
+    const inflow = Math.min(amount, Math.max(0, p.capacity - p.water));
+    p.water += inflow;
+    this.initialTotalWater += inflow;
   }
   // Each pad drops an item when its time comes; the next one is due `every` seconds after that item is taken.
   dropItems() {

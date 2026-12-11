@@ -7,8 +7,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as rules from '../src/game.mjs';
 import { romChars, romWidth } from '../fonts.mjs';
+import { advance, conserved, near, quietGame } from './helpers.mjs';
 
-const { Game, STAGES, LAB_STAGES, AI_LEVELS, ZONE, stageById, distance } = rules;
+const { Game, STAGES, LAB_STAGES, AI_LEVELS, ZONE, stageById, distance, insidePuddle, incomingDamageMultiplier } = rules;
 
 test('the regular stages stay the five of the stage select, in their unlock order', () => {
   assert.deepEqual(STAGES.map(s => s.id), ['tutorial', 'lanes', 'alleys', 'maze', 'special']);
@@ -52,23 +53,27 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
   assert.deepEqual(warnings, [], 'pool names match the map');
   assert.deepEqual(GS.STAGES.map(s => s.id), STAGES.map(s => s.id), 'GS.STAGES holds the regular stages only');
   assert.deepEqual(GS.LAB_STAGES.map(s => s.id), LAB_STAGES.map(s => s.id));
+  assert.deepEqual([...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.wetZone).map(s => s.id), ['spring'],
+    'the zone is drawn over the water where a spring reaches into it (at full)');
   for (const [i, st] of GS.LAB_STAGES.entries()) {
     assert.deepEqual([st.lab, st.special, st.no, st.tag, st.short], [true, false, null, `LAB ${i + 1}`, `L${i + 1}`]);
     assert.equal(st.pools.length, 4);
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
-  // the rooms stage: the only one with sliding doors (GS.drawDoors); it, the forest and the gate have a look of their
-  // own (the mansion; the forest's floor and trees; the checkpoint's meadow, highway, roofed wall and gate posts,
-  // core.js)
+  // the rooms stage: the only one with sliding doors (GS.drawDoors); it, the forest, the gate and the spring have a
+  // look of their own (the mansion; the forest's floor and trees; the checkpoint's meadow, highway, roofed wall and gate
+  // posts; the springs' stone-rimmed basins on moss, core.js)
   const ownLook = [...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.doors.length || s.look !== null);
-  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate']]);
+  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate'], ['spring', 'spring']]);
+  assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'spring').pools.map(p => p.well), [0, 0, 4, 4], 'data.js keeps the springs');
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'rooms').doors.map(d => ({ ...d })), stageById('rooms').doors);
   const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8');
-  // their hints (play.js TXT.door, TXT.forest, TXT.gate, written out here: change both together)
+  // their hints (play.js TXT.door, TXT.forest, TXT.gate, TXT.spring, written out here: change both together)
   const hints = { rooms: ['ふすまは ちかづくと ひらく!', 'とじた ふすまは 弾を とめる!'],
     forest: ['きは うつと たおれる!', 'たおれた きは また はえる!', 'ロングで 1れつ なぎたおせ!'],
-    gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'] };
+    gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'],
+    spring: ['上と下の いずみは 枯れない!', '陣地の 水でも ダメージ×2!'] };
   for (const [id, lines] of Object.entries(hints)) for (const line of lines) {
     assert.ok(play.includes(`'${line}'`), `play.js has the line: ${line}`);
     await fitsRom(line, id);
@@ -98,6 +103,32 @@ test('gate: the wall splits the field; a body crosses the centre line only in th
   // nothing stands in either half but the wall: no screens, sand, trees or doors
   assert.equal(stageById('gate').obstacles.length, 2);
   assert.deepEqual([g.blocks.length, g.doors.length], [0, 0]);
+});
+
+test('spring: the rim of the zone is water, where a holder drinks, slowed and still taking double damage', () => {
+  const g = quietGame(3, 'spring'), you = g.actors[0], spot = { x: ZONE.x, y: ZONE.y - 60 };
+  assert.ok(distance(spot, ZONE) < ZONE.r && insidePuddle(spot, g.puddles.find(p => p.id === 'north')));
+  assert.ok(!g.puddles.some(p => insidePuddle(ZONE, p)), 'the middle of the zone is dry');
+  Object.assign(you, spot, { water: 10 });
+  advance(g, 1);
+  assert.ok(you.water > 30, `refilled to ${you.water}`);
+  assert.ok(you.slowFactor < 1);
+  assert.equal(incomingDamageMultiplier(you), 2);
+});
+
+test('spring: the two pools at the zone are springs; drunk dry, one fills again at its well, and the water adds up', () => {
+  const g = quietGame(3, 'spring'), [north, south] = ['north', 'south'].map(id => g.puddles.find(p => p.id === id));
+  assert.deepEqual(g.puddles.map(p => p.well || 0), [0, 0, 4, 4], 'only the pools at the zone well up');
+  g.discardedWater += north.water;   // as if it had been drunk dry
+  north.water = 0;
+  const start = g.initialTotalWater, south0 = south.water;
+  advance(g, 5);
+  near(north.water, 20);   // 5 s of welling
+  near(g.initialTotalWater - start, north.water + south.water - south0);   // the welled water is new to the match
+  conserved(g);
+  advance(g, 60);
+  assert.deepEqual([north.water, south.water], [north.capacity, south.capacity], 'a spring stops at its capacity');
+  conserved(g);
 });
 
 // app.mjs in a stand-in page: `search` is the URL's query. Returns GS.app, every savePrefs call (saved) and every
