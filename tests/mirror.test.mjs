@@ -9,7 +9,7 @@ import { Game, CONFIG } from '../src/game.mjs';
 
 // Stages with nothing random or one-sided in play. Left out: the tutorial (orange holds back at the start), the
 // special stage (it hides its items at random), the drops stage (random kinds) and the tide (north gets the first wave).
-const STAGE_IDS = ['lanes', 'alleys', 'maze'];
+const STAGE_IDS = ['lanes', 'alleys', 'maze', 'rooms'];
 const SECONDS = 20;
 // what a bot and its image share as they are (position and aim are mirrored)
 const state = a => [a.alive, a.firing, a.weapon, a.hp];

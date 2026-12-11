@@ -10,8 +10,9 @@
  * In this file "live" always means the real match; the mock's field scenes are FIELD_STATES.
  *
  * Coordinates: world / 3 = map px (400x240). Screen = (mx - cam.x, my - cam.y + 32). Field rows y32-190.
- * Layers: bg1 = ground, zone, pumps / bg2 = the sea (a tide), puddles (fx.wave rows 32-190) / obj = a tide's
- * waves, actors, shots, effects, aim, edge marks, tide marks / hud = top band, bottom band, message window, overlays.
+ * Layers: bg1 = ground, zone, pumps, sliding doors / bg2 = the sea (a tide), puddles (fx.wave rows 32-190) / obj =
+ * a tide's waves, actors, shots, effects, aim, edge marks, tide marks / hud = top band, bottom band, message window,
+ * overlays.
  */
 (function () {
   'use strict';
@@ -31,7 +32,8 @@
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
   // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1 };
+  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1 };
+  const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
   const buffShown = (t, f) => t > 0 && (t > 1.5 || GS.blink(f, 4, 4));
@@ -849,6 +851,7 @@
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp);   // sand (live), over the zone's ring (the fort)
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
+    GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
     if (s.waves) drawSea(L.bg2, ox, oy, f);
     GS.drawPuddles(L.bg2, stage, s.pools.map(p => p.level), ox, oy, SC, f);
     GS.fx.wave = GS.state.reduced ? null : { y0: FY0, y1: FY1, amp: 1, period: 32, phase: F(f / 2) };
@@ -1059,7 +1062,7 @@
   function radarSnap(s) {
     const f = Math.max(0, s.f);
     return {
-      stage: s.stage || STAGE, zone: s.zone, cam: s.cam, blocks: s.blocks,   // blocks: live only (else the stage's own)
+      stage: s.stage || STAGE, zone: s.zone, cam: s.cam, blocks: s.blocks, doors: s.doors,   // blocks, doors: live only (else the stage's own)
       // ratio: the real water (live); the mock's script empties a pool by its level, so level 0 reads dry
       pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
       pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating })),
@@ -1157,6 +1160,7 @@
     c.save(); c.beginPath(); c.rect(mx, my, 120, 72); c.clip();
     c.drawImage(GS.mapCanvas(stage, 0.1), mx, my);
     GS.drawBlocks(c, s.blocks, mx, my, 0.1, f);
+    GS.drawDoors(c, s.doors, mx, my, 0.1);
     GS.drawPuddles(c, stage, s.pools.map(p => p.level), mx, my, 0.1, f);
     GS.drawZone(c, mx, my, 0.1, s.zone, f);
     GS.drawPumps(c, stage, s.pumps, mx, my, 0.1, f);
@@ -1373,6 +1377,8 @@
     // (written out there): change both together
     tide: (dir, top) => (top ? '▲' : '▼') + dir + 'に なみが くる!',
     tideTip: (a, b) => 'なみは ' + a + 'と' + b + 'に 交代で くる',
+    // a stage with sliding doors: its hints at the start (tests/lab.test.mjs checks that they fit the ROM)
+    door: ['ふすまは ちかづくと ひらく!', 'とじた ふすまは 弾を とめる!'],
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1428,6 +1434,8 @@
       blocks: g.blocks, items: g.items, sandHp: app.rules.SAND.hp,
       // the drop pads (a stage with pads) and the seconds until each one's next item lands (-1: one lies there)
       pads: g.pads, padIn: [],
+      // the sliding doors (a stage with doors): g: the Game's; open: as last seen; slide: 0 shut .. 1 open, as drawn
+      doors: g.doors.map(d => ({ g: d, x: d.x, y: d.y, w: d.w, h: d.h, open: d.open, slide: d.open ? 1 : 0 })),
       // a stage with a tide (null without one): each pool's wave (see syncView, drawWaves), its pool's x (map px) and
       // side (top: on the north edge); the last wave announced, the last one heard arriving and the last one landed
       // (-1: none yet)
@@ -1503,7 +1511,7 @@
       a.charge = ga.alive && ga.charge > 0 ? 1 + Math.min(3, F((ga.charge * 60) / 12 + 1e-6)) : 0;   // orb: 4 steps of 12f
       a.locked = a.charge > 0 && ga.charge >= C.longChargeDuration - C.longLockDuration - 1e-8;       // last 12f: aim fixed
       a.aimA = a.charge > 0 ? ga.chargeAim : null;
-      if (a.locked) { const e = rules.longRayEnd(ga, ga.chargeAim, g.obstacles); a.rayX = e.x * SC; a.rayY = e.y * SC; } else a.rayX = a.rayY = null;
+      if (a.locked) { const e = rules.longRayEnd(ga, ga.chargeAim, g.shotStops()); a.rayX = e.x * SC; a.rayY = e.y * SC; } else a.rayX = a.rayY = null;
       a.recoil = ga.alive ? ga.recoil * 60 : 0; a.flinch = ga.alive ? ga.flinch : 0;
       a.moving = ga.alive && Math.hypot(ga.vx, ga.vy) > 1;
       a.vulnerable = rules.incomingDamageMultiplier(ga) > 1;
@@ -1535,6 +1543,7 @@
     const g = GS.app.game, demo = v.kind === 'demo';
     const fx = matchEffects(v, g);
     matchDust(v);
+    matchDoors(v);
     const kills = matchHits(v, g, fx);
     matchKOs(v, g, kills, demo);
     matchShots(v, g);
@@ -1580,6 +1589,17 @@
     }
     const [sx, sy] = scr(v, x, y);
     if (sx > -48 && sx < 304 && sy > FY0 - 48 && sy < FY1 + 48) v.ev.push({ sfx: 'crumble', pan: panOf(v, x) });
+  }
+  // sliding doors: each slides open or shut over a few frames, and is heard on the screen and a little beyond
+  function matchDoors(v) {
+    for (const d of v.doors) {
+      if (d.open !== d.g.open) {
+        d.open = d.g.open;
+        const mx = (d.x + d.w / 2) * SC, [sx, sy] = scr(v, mx, (d.y + d.h / 2) * SC);
+        if (sx > -32 && sx < 288 && sy > FY0 - 32 && sy < FY1 + 32) v.ev.push({ sfx: d.open ? 'door' : 'doorShut', pan: panOf(v, mx) });
+      }
+      d.slide = d.open ? Math.min(1, d.slide + 1 / DOOR_OPEN) : Math.max(0, d.slide - 1 / DOOR_SHUT);
+    }
   }
   // a dashing actor (the item) leaves a puff behind every 4f while it moves
   function matchDust(v) {
@@ -1705,8 +1725,8 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand and drop pads: once; a tide: its rule once, then each wave as it comes and lands); then
-  // keep the values the next step compares with
+  // line, a stage's own (sand, drop pads and sliding doors: once; a tide: its rule once, then each wave as it comes
+  // and lands); then keep the values the next step compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1729,6 +1749,8 @@
         pushMsg(v, 'sand', TXT.sand[1], 'std');
       }
       if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
+      // a stage with sliding doors: its hints, once
+      if (v.doors.length && !v.tips.door && v.f > CD_MSG) { v.tips.door = 1; pushMsg(v, 'tip', TXT.door[0], 'std'); pushMsg(v, 'door', TXT.door[1], 'std'); }
       const tide = g.tide;
       if (tide && v.f > CD_MSG) {
         // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line

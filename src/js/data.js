@@ -11,7 +11,8 @@
  * Nothing hand-copied is kept: without that call GS.STAGES stays undefined and the first read reports it
  * (console.error; in ?debug=1 also a toast) instead of drawing stale geometry.
  *
- * Only the ROM text (kana + the 44 kanji, <= 224 px), the ground colours and the pool names are ROM data.
+ * Only the ROM text (kana + the 44 kanji, <= 224 px), the ground colours, a map's look and the pool names
+ * are ROM data.
  * The mock datasets GS.MOCK.* (scripted play / result for the stills and the manual) stay below.
  * World = CONFIG.width x CONFIG.height (1200 x 720).
  */
@@ -68,6 +69,13 @@
     tide: {
       nameRom: ['みちひきの', 'はま'], levelRom: 'じっけん',
       descRom: ['北と 南に 交代で', 'なみが おしよせて', '水たまりが いっきに みちる!'],
+      ground: ['g3a', 'g3b'],
+    },
+    // look 'house': core.js drawHouse draws the map as a mansion on a floor of its own, so this entry's ground is not
+    // drawn (it is there because convert reads one from every entry)
+    rooms: {
+      nameRom: ['こべやの', 'やしき'], levelRom: 'じっけん', look: 'house',
+      descRom: ['ふすまで しきった', '3×3の へやの やしき', 'とじた ふすまは 弾を とめる!'],
       ground: ['g3a', 'g3b'],
     },
   };
@@ -144,7 +152,7 @@
   // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES / GS.LAB_STAGES from
   // the game.mjs namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty,
   // special, lab, tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase,
-  // capacity, initial, slow, dir, label }], taps: [{ x, y, pool }], ground }.
+  // capacity, initial, slow, dir, label }], taps: [{ x, y, pool }], ground, look, doors }.
   // Initial pool water and the spawn points are read from a fresh probe Game per stage (they live in
   // Game.reset, not in an export).
   GS.setGameData = function (rules) {
@@ -186,6 +194,9 @@
         pools,
         taps: taps(s.taps || []),
         ground: rom.ground.slice(),
+        // how the map is drawn (null: the plain ground and walls); sliding doors, drawn over it by GS.drawDoors
+        look: rom.look || null,
+        doors: (s.doors || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
       };
     };
     const list = STAGES.map((s, i) => convert(s, i, false));

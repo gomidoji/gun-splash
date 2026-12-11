@@ -767,10 +767,11 @@
     c.putImageData(im, 0, 0);
     return (greyMaps[st.id] = cv);
   }
-  // preview map at (x, y): ground, walls, puddles (initial level), pumps (2x2), zone ring r8
+  // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8
   function drawPreview(c, st, x, y, f) {
     c.drawImage(GS.mapCanvas(st.id, MAP.s), x, y);
     GS.drawBlocks(c, st.blocks, x, y, MAP.s, f);
+    GS.drawDoors(c, st.doors, x, y, MAP.s);
     GS.drawPuddles(c, st.id, st.pools.map(p => GS.poolLevel(p.initial, p.capacity)), x, y, MAP.s, f);
     GS.drawPumps(c, st.id, null, x, y, MAP.s, f);
     GS.drawZone(c, x, y, MAP.s, 'neutral', f);

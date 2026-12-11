@@ -46,6 +46,10 @@ export const DROP_RULES = Object.freeze({ first: 6, every: 12, warn: 3 });
 // and never runs out: what ebbs leaves the match's water and a wave brings new water in, and initialTotalWater follows
 // both (as for the bucket item), so used + discarded + tanks + sources still add up.
 export const TIDE_RULES = Object.freeze({ first: 10, period: 15, surge: 1.5, rise: 1.2, ebb: 8, floor: .06, warn: 3 });
+// Sliding doors (a stage with doors: a rect in each doorway): a door is open while a living body is within `reach` of
+// its rect, and for `hold` seconds after the last one has left; else it is shut. A shut door stops every shot and
+// every line of sight or fire, a long barrel's beam too. It never stops a body: it is open before one gets to it.
+export const DOOR_RULES = Object.freeze({ reach: 40, hold: .6 });
 const weaponById = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
 export const selectedWeapon = a => weaponById(a.weapon);
 // The water a paid shot of weapon `id` (default: a's own) takes from a: nothing while the endless tank (item) lasts.
@@ -162,6 +166,21 @@ export const LAB_STAGES = [
       {x:300,y:170,w:90,h:28}]),
     pools:placePools([[190,570,0],[1010,150,Math.PI],[600,90,0],[600,630,Math.PI]], [2.4, 4.2]).map((p, i) => i < 2 ? p : {...p, rx:170, ry:50}),
     taps:[[340,620],[860,100],[360,70],[840,650]], tide:['north', 'south']},
+  // 3 x 3 rooms joined by twelve sliding doors (DOOR_RULES), one in every doorway: a room is closed to shots and sight
+  // until someone comes up to one of its doors, so the fights start at the doors, at close range, and a team can go
+  // round through the outer rooms unseen. The zone is the middle room (four doors, four posts), the spawns the side
+  // rooms, the big pools the top and bottom rooms, the home pools two corners. The big pools are a little under the
+  // compact size, so that they fit in the top and bottom rooms.
+  {id:'rooms', name:'こべやのやしき', level:'じっけん', difficulty:2, description:'ふすまで区切った3×3の部屋。ふすまは近づくと開き、閉まっている間は弾を通さない。',
+    obstacles:mirrored([
+      {x:30,y:228,w:170,h:24}, {x:270,y:228,w:290,h:24}, {x:630,y:228,w:300,h:24}, {x:1000,y:228,w:170,h:24},
+      {x:388,y:30,w:24,h:90}, {x:388,y:190,w:24,h:62}, {x:388,y:315,w:24,h:153}, {x:388,y:492,w:24,h:68}, {x:388,y:630,w:24,h:60},
+      {x:480,y:290,w:26,h:26}, {x:480,y:404,w:26,h:26}, {x:200,y:100,w:40,h:40},
+    ]),
+    doors:mirrored([{x:200,y:228,w:70,h:24}, {x:560,y:228,w:70,h:24}, {x:930,y:228,w:70,h:24},
+      {x:388,y:120,w:24,h:70}, {x:388,y:252,w:24,h:63}, {x:388,y:560,w:24,h:70}]),
+    pools:placePools([[210,600,0],[990,120,Math.PI],[600,125,0],[600,595,Math.PI]], [2.6, .4]).map((p,i) => i < 2 ? p : {...p, rx:100, ry:48}),
+    taps:[[340,520],[860,200],[470,60],[730,660]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -246,6 +265,8 @@ function firstHit(list, a, p, pad, skip) {
   return best;
 }
 const centerOf = o => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+// how far point p is from rect r (0 inside it)
+const rectDistance = (p, r) => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
 // How far along (dx, dy) from p a shot gets before the arena edge (BULLET_MARGIN inside the frame): at most `fraction`.
 function edgeFraction(p, dx, dy, fraction) {
   for (const [start, delta, min, max] of [[p.x, dx, BULLET_MARGIN, CONFIG.width - BULLET_MARGIN],
@@ -361,6 +382,10 @@ export class Game {
     this.obstacles = this.blocks.length ? [...this.solid, ...this.blocks] : this.solid;
     this.nav = navigation(this.obstacles);
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
+    // doors: the stage's sliding doors (DOOR_RULES). open: whether it is open; wait: seconds it stays open with nobody
+    // near. shut: those shut now, what the shot and sight tests go through (a new array whenever one opens or shuts).
+    this.doors = (this.stage?.doors || []).map((d, id) => ({ id, x: d.x, y: d.y, w: d.w, h: d.h, open: false, wait: 0 }));
+    this.shut = [...this.doors];
     // dropAt: when the pad's next item lands, null while one lies there
     this.pads = (this.stage?.pads || []).map(([x, y], id) => ({ id, x, y, dropAt: DROP_RULES.first }));
     // ids: its two pools; wave: the last wave so far (-1: none yet; even: the first pool's); surging: that wave's pool
@@ -529,7 +554,13 @@ export class Game {
   canHead(a, p) {
     return this.grid ? clearPath(a, p, NAV_PADDING, this.solid) : distance(a, this.nextWaypoint(a, p)) > 1;
   }
-  clearPath(a, b, pad = 0) { return clearPath(a, b, pad, this.obstacles); }
+  // pad: half the width of what goes along the line. A line of sight or fire (thinner than a body) also ends at a
+  // shut door; a body's line (NAV_PADDING) does not, as doors open for bodies.
+  clearPath(a, b, pad = 0) {
+    return clearPath(a, b, pad, this.obstacles) && (pad >= NAV_PADDING || !this.shut.length || clearPath(a, b, pad, this.shut));
+  }
+  // what stops a shot now: the obstacles and the shut doors (for longRayEnd)
+  shotStops() { return this.shut.length ? [...this.obstacles, ...this.shut] : this.obstacles; }
   validPosition(x, y) { return validPosition(x, y, CONFIG.radius, this.obstacles); }
   nextWaypoint(a, b) { return nextWaypoint(a, b, this.nav, this.obstacles); }
   knownThreats(a, visible, allies) {
@@ -1252,6 +1283,7 @@ export class Game {
     this.moveActors(dt, input);
     const live = this.actors.filter(a => a.alive);
     this.separateBodies(live);
+    if (this.doors.length) this.moveDoors(dt, live);   // once everyone has moved, before any shot is fired or flies on
     // Resolve ownership after every actor moves, before any actor fires.
     this.updateZonePresence();
     this.fireWeapons(live);
@@ -1412,7 +1444,7 @@ export class Game {
       if (travel <= 1e-8 || speed <= 0) continue;
       const end = { x: b.x + b.vx / speed * travel, y: b.y + b.vy / speed * travel };
       // wall: where the shot ends (block: that obstacle when it is sand). The long barrel's beam goes through sand and
-      // wears down every block it crosses (sand, made only when there is some).
+      // wears down every block it crosses (sand, made only when there is some). A shut door is a wall to every shot.
       let wall = 2, block = null, sand = null;
       for (const o of this.obstacles) {
         const t = segmentRect(b, end, o, 2);
@@ -1422,6 +1454,10 @@ export class Game {
           wall = t;
           block = o.sand ? o : null;
         }
+      }
+      for (const d of this.shut) {
+        const t = segmentRect(b, end, d, 2);
+        if (t !== null && t < wall) { wall = t; block = null; }
       }
       if (instant) {
         wall = edgeFraction(b, end.x - b.x, end.y - b.y, wall);
@@ -1554,6 +1590,17 @@ export class Game {
       const o = this.lightBlock();
       if (o) this.effects.push({ kind: 'glow', ...centerOf(o), life: .5 });
     }
+  }
+  // The sliding doors (DOOR_RULES): each opens for a living body within reach and shuts `hold` seconds after the last
+  // one has left.
+  moveDoors(dt, live) {
+    let changed = false;
+    for (const d of this.doors) {
+      d.wait = live.some(a => rectDistance(a, d) <= DOOR_RULES.reach) ? DOOR_RULES.hold : Math.max(0, d.wait - dt);
+      const open = d.wait > 0;
+      if (open !== d.open) { d.open = open; changed = true; }
+    }
+    if (changed) this.shut = this.doors.filter(d => !d.open);
   }
   // The waves (TIDE_RULES): the pool a wave has just reached fills up while the wave surges; the other pool (and this
   // one, once the wave is over) ebbs into the sea. Water in from the sea or out to it changes the match's total.

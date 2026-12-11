@@ -26,6 +26,12 @@
     // sand blocks (the special stage): top face, its grains and light edge, the front face, cracks
     sandTop: '#D8B878', sandGrain: '#B89458', sandHi: '#F0DCA8', sandSide: '#A07848', sandCrack: '#6A4828',
     outside: '#183030', wallTop: '#809078', wallSide: '#404850', wallEdge: '#C0C8B0', wallShadow: '#304848',
+    // the mansion (the rooms lab stage): floor boards, their seams, grain and shade; plaster walls, their light edge,
+    // their wooden base and its light joints; posts and chests, their light edge; a sliding door's paper, its lattice
+    // and the sill under it
+    boardA: '#785A40', boardB: '#64492F', boardC: '#876A4C', boardD: '#46321F',
+    plaster: '#D2C8AC', plasterHi: '#F0EAD6', beam: '#4A3626', beamHi: '#6A5038', wood: '#A07C50', woodHi: '#C4A070',
+    paper: '#F4F0E0', lattice: '#8A6238', sill: '#5A4530',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -975,6 +981,15 @@
     return S.find(s => s.id === id || s.no === id) || (GS.LAB_STAGES || []).find(s => s.id === id) || S[0] || null;
   };
   const mapCache = new Map();
+  // the front face of a wall, a sand block or a doorway's panels h px deep (from 1/4 up): 2 to 5 px
+  const sideOf = h => Math.min(5, Math.max(2, F(h / 4)));
+  // A rect in world units on a map drawn at (ox, oy) with `scale`, both its edges rounded: rects that meet in the
+  // world meet on the map. The mansion's walls and its doors below 1/4 (GS.drawDoors), so that a door fills its
+  // doorway to the pixel.
+  function edgeRect(o, scale, ox = 0, oy = 0) {
+    const x = R(ox + o.x * scale), y = R(oy + o.y * scale);
+    return { x, y, w: Math.max(1, R(ox + (o.x + o.w) * scale) - x), h: Math.max(1, R(oy + (o.y + o.h) * scale) - y) };
+  }
   const TILE16 = [
     'b...b...b...b...', '................', '................', '...........b....',
     'b...............', '....b...........', '................', '................',
@@ -990,8 +1005,12 @@
     if (radar) {
       c.fillStyle = PAL.night; c.fillRect(0, 0, w, h);
       c.fillStyle = PAL.wallSide;
-      for (const o of st.obstacles) c.fillRect(F(o.x * scale), F(o.y * scale), Math.max(1, R(o.w * scale)), Math.max(1, R(o.h * scale)));
-    } else {
+      for (const o of st.obstacles) {
+        if (st.look === 'house') { const r = edgeRect(o, scale); c.fillRect(r.x, r.y, r.w, r.h); }   // as its doors are
+        else c.fillRect(F(o.x * scale), F(o.y * scale), Math.max(1, R(o.w * scale)), Math.max(1, R(o.h * scale)));
+      }
+    } else if (st.look === 'house') drawHouse(c, st, scale, w, h);
+    else {
       const ga = col(st.ground[0]), gb = col(st.ground[1]);
       c.fillStyle = ga; c.fillRect(0, 0, w, h);
       c.fillStyle = gb;
@@ -1004,7 +1023,7 @@
       for (const o of st.obstacles) {
         const x = R(o.x * scale), y = R(o.y * scale), ow = Math.max(1, R(o.w * scale)), oh = Math.max(1, R(o.h * scale));
         if (big) {
-          const side = Math.min(5, Math.max(2, F(oh / 4)));
+          const side = sideOf(oh);
           c.fillStyle = PAL.wallShadow; c.fillRect(x + 2, y + 3, ow, oh);
           c.fillStyle = PAL.ink; c.fillRect(x - 1, y - 1, ow + 2, oh + 2);
           c.fillStyle = PAL.wallTop; c.fillRect(x, y, ow, oh - side);
@@ -1022,6 +1041,130 @@
     }
     mapCache.set(key, cv); return cv;
   };
+  // The mansion look of a map (a stage with look 'house': the rooms lab stage): a floor of boards; plaster walls on a
+  // wooden base, which join where they touch (no outline, light edge or base where a wall goes on); wooden posts
+  // and chests (the obstacles up to 40 units a side). Its doors are drawn over it (GS.drawDoors).
+  function drawHouse(c, st, scale, w, h) {
+    const big = scale >= 1 / 4;
+    // below 1/4 as the doors are (edgeRect)
+    const rects = st.obstacles.map(o => ({ ...(big ? { x: R(o.x * scale), y: R(o.y * scale), w: Math.max(1, R(o.w * scale)), h: Math.max(1, R(o.h * scale)) }
+      : edgeRect(o, scale)), wood: o.w <= 40 && o.h <= 40 }));
+    const inWall = (px, py) => rects.some(r => !r.wood && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+    c.fillStyle = PAL.boardA; c.fillRect(0, 0, w, h);
+    if (!big) {
+      c.fillStyle = PAL.boardB;
+      for (let y = 3; y < h; y += 4) c.fillRect(0, y, w, 1);
+      for (const r of rects) {
+        c.fillStyle = PAL.boardD; c.fillRect(r.x + 1, r.y + 1, r.w, r.h);
+        c.fillStyle = r.wood ? PAL.wood : PAL.plaster; c.fillRect(r.x, r.y, r.w, r.h);
+        c.fillStyle = r.wood ? PAL.woodHi : PAL.plasterHi;
+        for (let i = 0; i < r.w; i++) if (r.wood || !inWall(r.x + i, r.y - 1)) c.fillRect(r.x + i, r.y, 1, 1);
+        c.fillStyle = PAL.beam;
+        if (r.h > 2) for (let i = 0; i < r.w; i++) if (r.wood || !inWall(r.x + i, r.y + r.h)) c.fillRect(r.x + i, r.y + r.h - 1, 1, 1);
+      }
+      return;
+    }
+    // boards 8 px deep, their ends staggered from row to row, a light streak of grain on each
+    c.fillStyle = PAL.boardB;
+    for (let y = 7; y < h; y += 8) c.fillRect(0, y, w, 1);
+    for (let row = 0; row * 8 < h; row++) for (let x = (row * 19) % 40; x < w; x += 40) c.fillRect(x, row * 8, 1, 7);
+    c.fillStyle = PAL.boardC;
+    for (let row = 0; row * 8 < h; row++) for (let x = (row * 19) % 40; x < w; x += 40) {
+      c.fillRect(x + 6 + (row * 7) % 9, row * 8 + 2, 7, 1); c.fillRect(x + 22 + (row * 5) % 7, row * 8 + 4, 5, 1);
+    }
+    // shadows, then outlines, then faces
+    c.fillStyle = PAL.boardD;
+    for (const r of rects) c.fillRect(r.x + 2, r.y + 3, r.w, r.h);
+    c.fillStyle = PAL.ink;
+    for (const r of rects) c.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    for (const r of rects) {
+      const side = sideOf(r.h), top = r.h - side;
+      if (r.wood) {
+        c.fillStyle = PAL.wood; c.fillRect(r.x, r.y, r.w, top);
+        c.fillStyle = PAL.beam; c.fillRect(r.x, r.y + top, r.w, side);
+        c.fillStyle = PAL.woodHi; c.fillRect(r.x, r.y, r.w, 1); c.fillRect(r.x, r.y, 1, top);
+        // a chest (wider than a post): the seam of its lid, a clasp on its front
+        c.fillStyle = PAL.beamHi;
+        if (r.w > 10) { c.fillRect(r.x + 2, r.y + (top >> 1), r.w - 4, 1); c.fillRect(r.x + (r.w >> 1), r.y + top, 1, side); }
+        continue;
+      }
+      c.fillStyle = PAL.plaster; c.fillRect(r.x, r.y, r.w, r.h);
+      for (let i = 0; i < r.w; i++) {
+        const x = r.x + i;
+        if (!inWall(x, r.y + r.h)) { c.fillStyle = i % 6 === 3 && side > 1 ? PAL.beamHi : PAL.beam; c.fillRect(x, r.y + top, 1, side); }
+        if (!inWall(x, r.y - 1)) { c.fillStyle = PAL.plasterHi; c.fillRect(x, r.y, 1, 1); }
+      }
+      c.fillStyle = PAL.plasterHi;
+      for (let j = 0; j < top; j++) if (!inWall(r.x - 1, r.y + j)) c.fillRect(r.x, r.y + j, 1, 1);
+    }
+  }
+
+  // Sliding doors (the rooms lab stage) over a map drawn at (ox, oy) with `scale`. doors: [{ x, y, w, h, slide? }] in
+  // world units (GS.stage(id).doors before the match, the view's own during it); slide: 0 shut (the default) .. 1
+  // open. From 1/4 up: a wooden sill across the doorway and two lattice panels of paper that part and slide into the
+  // walls, a stub of each still showing when open; smaller: a striped bar that parts in the middle; on the radar a
+  // brown bar while the door is shut.
+  GS.drawDoors = function (c, doors, ox, oy, scale) {
+    if (!doors || !doors.length) return;
+    const CW = c.canvas.width, CH = c.canvas.height;
+    for (const d of doors) {
+      // below 1/4 as the mansion's walls are (edgeRect): the door fills its doorway
+      const { x, y, w, h } = scale < 1 / 4 ? edgeRect(d, scale, ox, oy)
+        : { x: R(ox + d.x * scale), y: R(oy + d.y * scale), w: Math.max(1, R(d.w * scale)), h: Math.max(1, R(d.h * scale)) };
+      if (x + w + 2 < 0 || y + h + 3 < 0 || x - 1 >= CW || y - 1 >= CH) continue;
+      const s = GS.clamp(d.slide || 0, 0, 1), across = w >= h;
+      if (scale < 1 / 12) {
+        if (s < .5) { c.fillStyle = PAL.lattice; c.fillRect(x, y, w, h); }
+        continue;
+      }
+      if (scale < 1 / 4) {
+        const len = across ? w : h, a = Math.max(1, R((len >> 1) * (1 - s)));
+        c.fillStyle = PAL.sill; c.fillRect(x, y, w, h);
+        // striped (lattice and paper by turns), to tell it from the plain walls
+        for (let i = 0; i < len; i++) if (i < a || i >= len - a) {
+          c.fillStyle = i & 1 ? PAL.paper : PAL.lattice;
+          if (across) c.fillRect(x + i, y, 1, h); else c.fillRect(x, y + i, w, 1);
+        }
+        continue;
+      }
+      // The walls' outlines take the doorway's first and last pixel: the panels run between them, la and lb long
+      // when shut, a 2 px stub when open.
+      const len = (across ? w : h) - 2, la = (len + 1) >> 1, lb = len - la;
+      c.drawImage(doorArt(w, h, Math.max(2, R(la + (2 - la) * s)), Math.max(2, R(lb + (2 - lb) * s))), x - 1, y - 1);
+    }
+  };
+  // A doorway w x h px with its two panels showing va and vb px (GS.drawDoors, from 1/4 up), drawn once for each
+  // such state: the doorway is at (1, 1), with room for the outlines and the shade to the right and below.
+  const doorCache = new Map();
+  function doorArt(w, h, va, vb) {
+    const key = w + ',' + h + ',' + va + ',' + vb;
+    let cv = doorCache.get(key); if (cv) return cv;
+    cv = mk(w + 4, h + 5); const c = ctx2d(cv), x = 1, y = 1, across = w >= h;
+    // u: along the doorway, v: across it; the panels run from the doorway's second pixel (the first is an outline's)
+    const len = (across ? w : h) - 2, deep = across ? h : w, u0 = 2, v0 = 1;
+    const box = (u, v, lu, lv) => { if (lu > 0 && lv > 0) { if (across) c.fillRect(u, v, lu, lv); else c.fillRect(v, u, lv, lu); } };
+    const gap = len - va - vb, side = across ? sideOf(h) : 0, top = deep - side;
+    c.fillStyle = PAL.sill; box(u0, v0, len, deep);
+    c.fillStyle = PAL.beam; if (deep >= 7) { box(u0, v0 + 2, len, 1); box(u0, v0 + deep - 3, len, 1); }
+    // shade: on the sill beside the first panel, and on the floor below (across) or to the right (else) of both
+    c.fillStyle = PAL.boardD;
+    if (across) {
+      if (gap > 2) c.fillRect(u0 + va, y + 3, 2, h - 3);
+      c.fillRect(u0 + 2, y + h + 1, va, 2); c.fillRect(u0 + len - vb + 2, y + h + 1, vb + 1, 2);
+    } else {
+      if (gap > 3) c.fillRect(x + 2, u0 + va, w - 2, 3);
+      c.fillRect(x + w + 1, u0 + 3, 1, va); c.fillRect(x + w + 1, u0 + len - vb + 3, 1, vb + 1);
+    }
+    for (const [pu, pl, first] of [[u0, va, true], [u0 + len - vb, vb, false]]) {
+      c.fillStyle = PAL.ink; box(pu - 1, v0 - 1, pl + 2, deep + 2);
+      c.fillStyle = PAL.paper; box(pu, v0, pl, top);
+      c.fillStyle = PAL.lattice;
+      box(pu, v0, pl, 1); box(pu, v0 + top - 1, pl, 1);                      // the frame's long sides
+      for (let i = 3; i < pl; i += 3) box(pu + (first ? i : pl - 1 - i), v0, 1, top);   // the lattice: every 3 px from the doorway's ends
+      if (side) { c.fillStyle = PAL.beamHi; box(pu, v0 + top, pl, side); }
+    }
+    doorCache.set(key, cv); return cv;
+  }
 
   // Sand blocks (the special stage) over a map drawn at (ox, oy) with `scale`. blocks: [{ x, y, w, h, hp?, hitFlash?,
   // glow? }] in world units (GS.stage(id).blocks before the match, the Game's blocks during it: those with hp <= 0
@@ -1055,7 +1198,7 @@
     c.fillStyle = PAL.ink;
     for (const { x, y, w, h } of list) c.fillRect(x - 1, y - 1, w + 2, h + 2);
     for (const { o, x, y, w, h } of list) {
-      const side = Math.min(5, Math.max(2, F(h / 4)));
+      const side = sideOf(h);
       c.fillStyle = PAL.sandTop; c.fillRect(x, y, w, h - side);
       c.fillStyle = PAL.sandSide; c.fillRect(x, y + h - side, w, side);
       c.fillStyle = PAL.sandHi; c.fillRect(x, y, w, 1); c.fillRect(x, y, 1, h - side);
@@ -1240,7 +1383,7 @@
     if (r >= 12) { GS.circle(c, cx, cy, r, cl, { dash: [4, 4] }); GS.circle(c, cx, cy, r - 1, cl, { dash: [4, 4] }); }
     else GS.circle(c, cx, cy, r, cl);
   };
-  // 40x24 radar. snap = {stage, blocks, pools:[{ratio, dryBlink}], pumps:[{level, operating}],
+  // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink}], pumps:[{level, operating}],
   //   zone, actors:[{x,y,team,self,alive,charging}], cam:{x,y} (1/3-scale camera)}
   GS.radar = function (c, x, y, snap, frame) {
     snap = snap || {}; frame = frame || 0; x = R(x); y = R(y);
@@ -1248,6 +1391,7 @@
     c.save(); c.beginPath(); c.rect(x, y, 40, 24); c.clip();
     c.drawImage(GS.mapCanvas(st.id, 1 / 30), x, y);
     GS.drawBlocks(c, snap.blocks || st.blocks, x, y, 1 / 30, frame);   // sand: as it stands now (live) or at the start
+    GS.drawDoors(c, snap.doors || st.doors, x, y, 1 / 30);             // doors: likewise
     st.pools.forEach((p, i) => {
       const s = snap.pools ? snap.pools[i] : null, ratio = s && s.ratio != null ? s.ratio : 1;
       const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
@@ -1428,6 +1572,9 @@
     tide: [{ w: 'tri', f: NT.G5, d: 8, g: 0.7 }, { w: 'tri', f: NT.C6, d: 14, at: 8, g: 0.7 }, { w: 'noise', d: 20, lp: 500, g: 0.5 },
       { w: 'noise', d: 20, lp: 900, at: 18, g: 0.7 }, { w: 'noise', d: 24, lp: 1500, at: 36, g: 0.9 }],
     surf: [{ w: 'noise', d: 40, lp: 2400, g: 1.1 }, { w: 'tri', f: 150, f1: 55, d: 30, g: 1.3 }, { w: 'noise', d: 34, lp: 700, at: 16, g: 0.8 }],
+    // the rooms lab stage: a sliding door running open, and knocking shut
+    door: [{ w: 'noise', d: 7, lp: 2600, g: 0.3 }, { w: 'tri', f: 240, f1: 300, d: 6, g: 0.3 }],
+    doorShut: [{ w: 'noise', d: 4, lp: 1400, g: 0.25 }, { w: 'tri', f: 150, f1: 90, d: 5, at: 3, g: 0.6 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

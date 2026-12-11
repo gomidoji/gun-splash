@@ -58,6 +58,16 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
+  // the rooms stage: the only one with sliding doors (GS.drawDoors) and a look of its own (the mansion); its hints at
+  // the start (play.js TXT.door, written out here: change both together)
+  const ownLook = [...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.doors.length || s.look !== null);
+  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house']]);
+  assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'rooms').doors.map(d => ({ ...d })), stageById('rooms').doors);
+  const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8');
+  for (const line of ['ふすまは ちかづくと ひらく!', 'とじた ふすまは 弾を とめる!']) {
+    assert.ok(play.includes(`'${line}'`), `play.js has the line: ${line}`);
+    await fitsRom(line, 'rooms');
+  }
   // the line that names the pool the next wave comes to, its side marked (play.js TXT.tide), and the rule at the
   // start (TXT.tideTip)
   const beach = GS.LAB_STAGES.find(s => s.id === 'tide');
