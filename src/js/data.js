@@ -78,6 +78,13 @@
       descRom: ['ふすまで しきった', '3×3の へやの やしき', 'とじた ふすまは 弾を とめる!'],
       ground: ['g3a', 'g3b'],
     },
+    // look 'forest': its ground is the forest floor's earth and moss, core.js lays a glade and fallen leaves on it, and
+    // GS.drawBlocks draws the sand blocks as trees (opts)
+    forest: {
+      nameRom: ['くずれる', 'はやし'], levelRom: 'じっけん', look: 'forest',
+      descRom: ['きは うつと たおれる', 'たおれた きは 20秒で はえる!', '陣地を かこむ いわは のこる!'],
+      ground: ['floorA', 'floorB'],
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -189,7 +196,7 @@
         cpu: (s.difficulty | 0) + 1, difficulty: s.difficulty, special: !lab && !!s.special, lab, tag, tagSet, short,
         desc: s.description, descRom: rom.descRom.slice(),
         obstacles: (s.obstacles || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
-        // sand (the special stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
+        // sand (the special stage, the forest lab stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
         blocks: (s.blocks || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
         pools,
         taps: taps(s.taps || []),

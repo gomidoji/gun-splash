@@ -17,8 +17,8 @@ export const WEAPONS = Object.freeze([
   Object.freeze({ id: 'splash', range: 120, damage: 6, interval: .8, cost: 15, pellets: 5, spread: .56, speed: 470, pierce: false }),
   Object.freeze({ id: 'long', range: 1400, damage: 45, interval: 15, cost: 25, pellets: 1, spread: 0, speed: 100000, pierce: true }),
 ]);
-// Sand (the special stage): a block that stands like a wall until shots wear its hp down. dig: what a sand cell adds
-// to a bot's route cost (px of walking), the time and water it takes to shoot through.
+// Sand (the special stage, the forest lab stage): a block that stands like a wall until shots wear its hp down. dig:
+// what a sand cell adds to a bot's route cost (px of walking), the time and water it takes to shoot through.
 export const SAND = Object.freeze({ hp: 18, dig: 200 });
 // Items lie in some sand blocks and drop when the block breaks; walking over one takes it. Where they lie changes with
 // every match: one or two blocks glow (an item for sure), and any other block may hide one. time: seconds the effect
@@ -145,6 +145,27 @@ export const STAGES = [
     pools:placePools([[210,170,0],[990,550,Math.PI],[600,115,0],[600,605,Math.PI]], [1.7, 3.3], true),
     taps:[[200,290],[1000,430],[400,110],[800,610]]},
 ];
+// The forest lab stage: single trees (S) in a lattice ((c + 2r) mod 4 == 0, the same under the 180° turn), cleared
+// round the spawn columns, the zone, the pools and each pump's line to its pool, and four rocks (R) two cells from the
+// zone's middle on each side, with four trees on its corners: a holder is out of sight from most of the field until
+// the trees there are shot down (in a wide clearing, in sight of everyone, bots seldom held the zone).
+const FOREST = [
+  '.........................',
+  '......S..................',
+  '....S...........S........',
+  '......S...........S......',
+  '....S...S...S...S...S....',
+  '......S...S.R.S...S......',
+  '....S...S.......S...S....',
+  '......S...R...R...S......',
+  '....S...S.......S...S....',
+  '......S...S.R.S...S......',
+  '....S...S...S...S...S....',
+  '......S...........S......',
+  '........S...........S....',
+  '..................S......',
+  '.........................',
+];
 // Experimental stages, played one at a time with ?lab=<id> (app.mjs): outside the stage select, the unlock order, the
 // title demo and the manual, and a win on one saves nothing. Same rules as the stages above (4 pools, rotational
 // symmetry; tests/stages.test.mjs runs on both lists). A good one moves up into STAGES with its ROM text and manual
@@ -181,6 +202,13 @@ export const LAB_STAGES = [
       {x:388,y:120,w:24,h:70}, {x:388,y:252,w:24,h:63}, {x:388,y:560,w:24,h:70}]),
     pools:placePools([[210,600,0],[990,120,Math.PI],[600,125,0],[600,595,Math.PI]], [2.6, .4]).map((p,i) => i < 2 ? p : {...p, rx:100, ry:48}),
     taps:[[340,520],[860,200],[470,60],[730,660]]},
+  // Trees (sand blocks, drawn as trees) on both flanks and round the zone, four rocks hugging it: a tree shot down
+  // (a long barrel shot fells a whole row) stands again 20 s later; the rocks stay.
+  {id:'forest', name:'くずれるはやし', level:'じっけん', difficulty:2,
+    description:'こだちは撃つとたおれて見通しがひらくが、20秒でまた生える。陣地をかこむ岩はくずれない。',
+    grid:true, obstacles:gridCells(FOREST, 'R'), blocks:gridCells(FOREST, 'S'), regrow:20,
+    pools:placePools([[170,612,0],[1030,108,Math.PI],[600,102,0],[600,618,Math.PI]], [1.7, 3.3], true),
+    taps:[[330,630],[870,90],[410,90],[790,630]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -374,11 +402,13 @@ export class Game {
     this.stage = stageById(stageId);
     this.aiProfile = this.stage ? AI_LEVELS[this.stage.difficulty] : null;
     // solid: the walls that never break. Sand blocks stand among the obstacles (walking, shots, sight) until they
-    // break; then they leave the array in place, so everything holding it sees the change.
+    // break; then they leave the array in place, so everything holding it sees the change (on a stage with regrow,
+    // regrowBlocks puts them back, at the end of the array).
     this.solid = this.stage?.obstacles || OBSTACLES;
-    // item: the kind it holds (or null); glow: it shows that it holds one
+    // item: the kind it holds (or null); glow: it shows that it holds one; brokenAt: the match time it broke (null
+    // while it stands; a stage with regrow puts it back, regrowBlocks)
     this.blocks = (this.stage?.blocks || []).map((b, id) => ({ id, x: b.x, y: b.y, w: b.w, h: b.h, sand: true,
-      hp: SAND.hp, hitFlash: 0, item: null, glow: false }));
+      hp: SAND.hp, hitFlash: 0, item: null, glow: false, brokenAt: null }));
     this.obstacles = this.blocks.length ? [...this.solid, ...this.blocks] : this.solid;
     this.nav = navigation(this.obstacles);
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
@@ -694,7 +724,7 @@ export class Game {
           && this.clearPath(p, source) && !allies.some(b => b !== worker && distance(b, p) < 45));
         const best = spots
           .map(p => ({ p, cost: paths.to(p).cost + distance(p, ZONE) * .45 + this.terrainRisk(p, threats) * 140 }))
-          .sort((b, c) => b.cost - c.cost)[0];
+          .sort((b, c) => b.cost - c.cost || sideOrder(a.team, b.p, c.p))[0];
         if (best && Number.isFinite(best.cost)) return { id: 'escort', x: best.p.x, y: best.p.y, sourceId: source.id };
       }
     }
@@ -794,10 +824,10 @@ export class Game {
           || !this.clearPath(peek, enemy) || reserved(peek)) continue;
         const hide = this.nav.NAV.filter(p => distance(peek, p) < 130 && this.clearPath(peek, p, NAV_PADDING)
           && !threats.some(b => this.clearPath(b, p)) && !reserved(p))
-          .sort((b, c) => distance(peek, b) - distance(peek, c))[0];
+          .sort((b, c) => distance(peek, b) - distance(peek, c) || sideOrder(a.team, b, c))[0];
         if (hide) pairs.push({ peek, hide, cost: distance(a, peek) + Math.abs(pd - range) * .5 });
       }
-      pairs.sort((b, c) => b.cost - c.cost);
+      pairs.sort((b, c) => b.cost - c.cost || sideOrder(a.team, b.peek, c.peek));
       if (pairs[0]) {
         const {peek, hide} = pairs[0];
         goal = {id: ranged ? 'snipe' : 'cover-peek', ...peek};
@@ -1280,6 +1310,7 @@ export class Game {
     dt = Math.min(dt, .05);
     this.time = Math.min(CONFIG.duration, this.finaleEndsAt ?? CONFIG.duration, this.time + dt);
     this.advanceEffects(dt);
+    if (this.stage?.regrow) this.regrowBlocks();   // before anyone moves
     this.moveActors(dt, input);
     const live = this.actors.filter(a => a.alive);
     this.separateBodies(live);
@@ -1556,8 +1587,8 @@ export class Game {
       }
     }
   }
-  // A shot wears a sand block down; at 0 it breaks: it leaves the obstacles (and the routes open), crumbles and drops
-  // its item, if it holds one.
+  // A shot wears a sand block down; at 0 it breaks: it leaves the obstacles (and the routes open), crumbles, drops
+  // its item, if it holds one, and notes when it broke (brokenAt).
   damageBlock(o, damage) {
     if (o.hp <= 0) return;
     o.hp = Math.max(0, o.hp - damage);
@@ -1565,13 +1596,25 @@ export class Game {
     if (o.hp > 0) return;
     const i = this.obstacles.indexOf(o);
     if (i >= 0) this.obstacles.splice(i, 1);
-    this.blockVersion++;
+    this.blockVersion++; o.brokenAt = this.time;
     const { x, y } = centerOf(o);
     this.effects.push({ kind: 'crumble', x, y, item: o.item, glow: o.glow, life: .5 });
     if (o.item) this.items.push({ id: this.nextItem++, kind: o.item, x, y });
     if (o.glow) this.relightAt.push(this.time + ITEM_RULES.relight);
     o.item = null;
     o.glow = false;
+  }
+  // A stage with regrow (the forest): a broken block stands again (full hp) that many seconds after it broke, as soon
+  // as no body, standing or down, is within reach of its cell (the square validPosition keeps clear, 4 px wider).
+  regrowBlocks() {
+    const m = CONFIG.radius + 4;
+    for (const o of this.blocks) {
+      if (o.brokenAt == null || this.time - o.brokenAt < this.stage.regrow) continue;
+      if (this.actors.some(a => a.x > o.x - m && a.x < o.x + o.w + m && a.y > o.y - m && a.y < o.y + o.h + m)) continue;
+      o.hp = SAND.hp; o.brokenAt = null;
+      this.obstacles.push(o); this.blockVersion++;
+      this.effects.push({ kind: 'regrow', ...centerOf(o), life: .5 });
+    }
   }
   randomItem() { return ITEMS[Math.floor(this.random() * ITEMS.length)].id; }
   // A standing block picked at random starts to glow, with an item (its own, if it hid one); null when none is left.

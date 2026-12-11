@@ -25,6 +25,11 @@
     g3a: '#706870', g3b: '#C0A080', g4a: '#485878', g4b: '#88A098', g5a: '#5E5848', g5b: '#86786A',
     // sand blocks (the special stage): top face, its grains and light edge, the front face, cracks
     sandTop: '#D8B878', sandGrain: '#B89458', sandHi: '#F0DCA8', sandSide: '#A07848', sandCrack: '#6A4828',
+    // the forest (the forest lab stage): its floor, the moss and fallen leaves on it, the sunlit glade round the zone;
+    // a tree's leaves (light, body, shade), the shadow under it, its bark and the cut top of a stump
+    floorA: '#4A5034', floorB: '#5C683C', litter: '#8A6A3A', glade: '#5A6038',
+    leafHi: '#9CD062', leaf: '#4E9A40', leafDk: '#2C602E', treeShade: '#283420',
+    bark: '#7A5230', barkDk: '#4A3220', stumpTop: '#D0AC70',
     outside: '#183030', wallTop: '#809078', wallSide: '#404850', wallEdge: '#C0C8B0', wallShadow: '#304848',
     // the mansion (the rooms lab stage): floor boards, their seams, grain and shade; plaster walls, their light edge,
     // their wooden base and its light joints; posts and chests, their light edge; a sliding door's paper, its lattice
@@ -212,6 +217,12 @@
   };
   // Alternation between two states every `period` frames (contest colours etc.). Not disabled by reduced motion.
   GS.alt = (t, period, phase) => (F((t + (phase || 0)) / period) & 1) === 0;
+  // a stable 0..1 from two whole numbers (the forest floor's litter; title.js's street, rain and static)
+  GS.hash2 = function (a, b) {
+    let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
 
   // --- transitions --------------------------------------------------------
   let trs = [];
@@ -1011,8 +1022,9 @@
       }
     } else if (st.look === 'house') drawHouse(c, st, scale, w, h);
     else {
-      const ga = col(st.ground[0]), gb = col(st.ground[1]);
+      const ga = col(st.ground[0]), gb = col(st.ground[1]), forest = big && st.look === 'forest';
       c.fillStyle = ga; c.fillRect(0, 0, w, h);
+      if (forest) forestGlade(c, scale);
       c.fillStyle = gb;
       if (big) {
         for (let ty = 0; ty < h; ty += 16) for (let tx = 0; tx < w; tx += 16)
@@ -1020,6 +1032,7 @@
       } else {
         for (let y = 0; y < h; y += 4) for (let x = (y & 4) ? 2 : 0; x < w; x += 4) c.fillRect(x, y, 1, 1);
       }
+      if (forest) forestLitter(c, w, h);
       for (const o of st.obstacles) {
         const x = R(o.x * scale), y = R(o.y * scale), ow = Math.max(1, R(o.w * scale)), oh = Math.max(1, R(o.h * scale));
         if (big) {
@@ -1031,6 +1044,10 @@
           c.fillStyle = PAL.wallEdge; c.fillRect(x, y, ow, 1); c.fillRect(x, y, 1, oh - side);
           c.fillStyle = PAL.wallShadow;
           for (let i = 3; i < ow - 1; i += 6) c.fillRect(x + i, y + oh - side + 1, 1, side - 2 > 0 ? side - 2 : 1);
+          if (forest) {   // a mossy rock: moss over its top edge, a tuft running down its left side
+            c.fillStyle = PAL.leafDk; c.fillRect(x, y, ow, 2); c.fillRect(x, y, 2, oh - side - 2);
+            c.fillStyle = PAL.leaf; for (let i = 1; i < ow - 1; i += 3) c.fillRect(x + i, y, 1, 1);
+          }
         } else {
           c.fillStyle = PAL.wallShadow; c.fillRect(x + 1, y + 1, ow, oh);
           c.fillStyle = PAL.wallTop; c.fillRect(x, y, ow, oh);
@@ -1041,6 +1058,24 @@
     }
     mapCache.set(key, cv); return cv;
   };
+  // The forest floor (a stage with look 'forest': the forest lab stage), from 1/4 up, on its ground (dark earth and
+  // moss dots, data.js): a sunlit glade round the zone (a dithered rim), drawn under the moss.
+  function forestGlade(c, scale) {
+    const Z = GS.ZONE, zx = Z.x * scale, zy = Z.y * scale, r1 = 118 * scale, r2 = 132 * scale;
+    c.fillStyle = PAL.glade;
+    for (let y = F(zy - r2); y < zy + r2; y++) for (let x = F(zx - r2); x < zx + r2; x++) {
+      const d = Math.hypot(x + .5 - zx, y + .5 - zy);
+      if (d < r1 || (d < r2 && ((x + y) & 1) === 0)) c.fillRect(x, y, 1, 1);
+    }
+  }
+  // ... and over the moss, fallen leaves and tufts of grass strewn by a fixed hash (GS.hash2).
+  function forestLitter(c, w, h) {
+    for (let ty = 0; ty < h; ty += 12) for (let tx = 0; tx < w; tx += 12) {
+      const a = GS.hash2(tx, ty), x = tx + F(GS.hash2(ty, tx) * 10), y = ty + F(a * 10);
+      if (a < .45) { c.fillStyle = PAL.litter; c.fillRect(x, y, 2, 1); }                                   // a fallen leaf
+      else if (a < .6) { c.fillStyle = PAL.leafDk; c.fillRect(x, y, 1, 2); c.fillRect(x + 2, y, 1, 2); c.fillRect(x + 1, y + 1, 1, 1); }   // a tuft
+    }
+  }
   // The mansion look of a map (a stage with look 'house': the rooms lab stage): a floor of boards; plaster walls on a
   // wooden base, which join where they touch (no outline, light edge or base where a wall goes on); wooden posts
   // and chests (the obstacles up to 40 units a side). Its doors are drawn over it (GS.drawDoors).
@@ -1166,21 +1201,27 @@
     doorCache.set(key, cv); return cv;
   }
 
-  // Sand blocks (the special stage) over a map drawn at (ox, oy) with `scale`. blocks: [{ x, y, w, h, hp?, hitFlash?,
-  // glow? }] in world units (GS.stage(id).blocks before the match, the Game's blocks during it: those with hp <= 0
-  // are gone). From 1/4 up: a sand tile with grains, a light top edge, a front face, cracks as hp drops (maxHp) and a
-  // blinking gold glint on a glowing block (one that shows its item); smaller: a plain square (a glowing block with a
-  // gold dot from 1/12 up). A block that hides an item looks like any other.
-  GS.drawBlocks = function (c, blocks, ox, oy, scale, frame, maxHp) {
+  // Sand blocks (the special stage, the forest lab stage) over a map drawn at (ox, oy) with `scale`. blocks: [{ x, y,
+  // w, h, hp?, hitFlash?, glow? }] in world units (GS.stage(id).blocks before the match, the Game's blocks during it:
+  // those with hp <= 0 are gone, or stumps with opts.look 'forest'). From 1/4 up: a sand tile with grains, a light
+  // top edge, a front face, cracks as hp drops (maxHp) and a blinking gold glint on a glowing block (one that shows
+  // its item); smaller: a plain square (a glowing block with a gold dot from 1/12 up). A block that hides an item
+  // looks like any other.
+  // opts: { look: 'forest', now, regrow } draws them as trees (drawTrees): now (the match's seconds) and regrow (the
+  // stage's) show a sprout on a stump before it stands again.
+  GS.drawBlocks = function (c, blocks, ox, oy, scale, frame, maxHp, opts) {
     if (!blocks || !blocks.length) return;
-    frame = frame || 0;
-    // the standing blocks that reach into the canvas (shadow included), each with its box once
-    const CW = c.canvas.width, CH = c.canvas.height, list = [];
+    frame = frame || 0; opts = opts || {};
+    const forest = opts.look === 'forest';
+    // the standing blocks that reach into the canvas (shadow included), each with its box once; a forest's stumps
+    const CW = c.canvas.width, CH = c.canvas.height, list = [], stumps = [];
     for (const o of blocks) {
-      if (o.hp != null && o.hp <= 0) continue;
+      const down = o.hp != null && o.hp <= 0;
+      if (down && !forest) continue;
       const x = R(ox + o.x * scale), y = R(oy + o.y * scale), w = Math.max(1, R(o.w * scale)), h = Math.max(1, R(o.h * scale));
-      if (x + w + 2 >= 0 && y + h + 3 >= 0 && x - 1 < CW && y - 1 < CH) list.push({ o, x, y, w, h });
+      if (x + w + 2 >= 0 && y + h + 3 >= 0 && x - 1 < CW && y - 1 < CH) (down ? stumps : list).push({ o, x, y, w, h });
     }
+    if (forest) { drawTrees(c, list, stumps, scale, frame, maxHp, opts); return; }
     if (scale < 1 / 4) {
       c.fillStyle = PAL.sandTop;
       for (const { x, y, w, h } of list) c.fillRect(x, y, w, h);
@@ -1219,6 +1260,115 @@
       if (o.hitFlash > 0) GS.half(c, x, y, w, h, 'white');
     }
   };
+
+  // Trees (a stage with look 'forest'): list / stumps as GS.drawBlocks gathers them. From 1/4 up: a leafy crown with
+  // an ink outline and a shadow, its trunk in the front face's rows; worn (maxHp) it loses leaves in two steps (a
+  // notch blown out of the crown, then a small crown on bare branches), and a hit shakes it (hitFlash); a fallen one
+  // leaves a stump, where a sprout grows over the last SPROUT seconds before it stands again. 1/12 up: a round green
+  // square (a smaller one when nearly down), a stump as a dot. Smaller: a green square.
+  const SPROUT = 4;
+  const wornStep = (o, maxHp) => !maxHp || o.hp == null ? 0 : o.hp <= maxHp / 3 ? 2 : o.hp <= maxHp * 2 / 3 ? 1 : 0;
+  function drawTrees(c, list, stumps, scale, frame, maxHp, opts) {
+    if (scale < 1 / 12) { c.fillStyle = PAL.leaf; for (const { x, y, w, h } of list) c.fillRect(x, y, w, h); return; }
+    if (scale < 1 / 4) {
+      c.fillStyle = PAL.stumpTop;
+      for (const { x, y, w, h } of stumps) c.fillRect(x + (w >> 1), y + h - 2, 1, 1);
+      for (const { o, x, y, w, h } of list) {
+        const k = wornStep(o, maxHp) === 2 ? 1 : 0, X = x + k, Y = y + k, W = w - 2 * k, H = h - 2 * k;
+        c.fillStyle = PAL.leaf; c.fillRect(X + 1, Y, W - 2, H); c.fillRect(X, Y + 1, W, H - 2);
+        c.fillStyle = PAL.leafHi; c.fillRect(X + 1, Y, Math.max(1, W - 3), 1);
+        c.fillStyle = PAL.leafDk; c.fillRect(X + 1, Y + H - 1, W - 2, 1);
+      }
+      return;
+    }
+    const { now, regrow } = opts;
+    for (const { o, x, y, w, h } of stumps) {
+      const left = regrow && o.brokenAt != null && now != null ? o.brokenAt + regrow - now : Infinity;
+      const n = left < SPROUT ? Math.min(4, 1 + F((SPROUT - Math.max(0, left)) * 4 / SPROUT)) : 0;
+      c.drawImage(stumpArt(w, h, n), x - 1, y - 1);
+    }
+    for (const { o, x, y, w, h } of list) c.drawImage(treeArt(w, h, wornStep(o, maxHp)).shadow, x + 1, y + 2);
+    for (const { o, x, y, w, h } of list) {
+      const dx = o.hitFlash > 0 && !GS.state.reduced ? ((frame >> 1) & 1 ? 1 : -1) : 0;   // the shake, not with less motion
+      c.drawImage(treeArt(w, h, wornStep(o, maxHp)).art, x - 1 + dx, y - 1);
+    }
+  }
+  // ink round a shape on (x, y) in a (w + 2) x (h + 2) art canvas with the cell at (1, 1) (treeArt, stumpArt): every
+  // pixel off the shape with a pixel of it among its eight neighbours
+  function inkOutline(c, w, h, on) {
+    c.fillStyle = PAL.ink;
+    for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+      if (on(x, y)) continue;
+      let edge = false; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (on(x + i, y + j)) edge = true;
+      if (edge) c.fillRect(x + 1, y + 1, 1, 1);
+    }
+  }
+  // A tree w x h px at a worn step (0 whole, 1 a notch blown out, 2 a small crown on bare branches): its art and
+  // its shadow, both (w + 2) x (h + 2) with the cell at (1, 1). Drawn once for each.
+  const treeCache = new Map();
+  function treeArt(w, h, step) {
+    const key = w + ',' + h + ',' + step;
+    let t = treeCache.get(key); if (t) return t;
+    const side = sideOf(h), top = h - side, rad = Math.max(2, R(w * .25)), tw = Math.max(2, R(w / 4)), t0 = (w - tw) >> 1;
+    const inRound = (x, y) => {
+      const cx = Math.min(Math.max(x + .5, rad), w - rad), cy = Math.min(Math.max(y + .5, rad), top + 1 - rad);
+      return x >= 0 && y >= 0 && x < w && y <= top && Math.hypot(x + .5 - cx, y + .5 - cy) <= rad;
+    };
+    const notch = (x, y) => Math.hypot(x + .5 - w * .84, y + .5 - top * .12) < w * .3;
+    const small = (x, y) => Math.hypot(x + .5 - w / 2, y + .5 - top * .5) <= w * .3;
+    const crown = (x, y) => step === 2 ? small(x, y) : inRound(x, y) && !(step === 1 && notch(x, y));
+    // branches: from the trunk up to the corners the crown no longer covers (step 1: one, step 2: two)
+    const branch = new Set();
+    const limb = (x1, y1) => { const x0 = w / 2, y0 = top, n = 12; for (let i = 0; i <= n; i++) branch.add(F(x0 + (x1 - x0) * i / n) + ',' + F(y0 + (y1 - y0) * i / n)); };
+    if (step >= 1) limb(w * .86, top * .1);
+    if (step === 2) limb(w * .12, top * .16);
+    const trunk = (x, y) => y >= top && y < h && x >= t0 && x < t0 + tw;
+    const solid = (x, y) => crown(x, y) || trunk(x, y) || branch.has(x + ',' + y);
+    const art = mk(w + 2, h + 2), shadow = mk(w + 2, h + 2), a = ctx2d(art), s = ctx2d(shadow);
+    const put = (cx, cl, x, y) => { cx.fillStyle = PAL[cl]; cx.fillRect(x + 1, y + 1, 1, 1); };
+    for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) if (solid(x, y)) put(s, 'treeShade', x, y);
+    inkOutline(a, w, h, solid);
+    const puffs = [[w * .3, top * .34, w * .24], [w * .7, top * .3, w * .24], [w * .5, top * .72, w * .28]];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!crown(x, y)) {
+        if (trunk(x, y)) put(a, x === t0 + tw - 1 ? 'barkDk' : y === top ? 'treeShade' : 'bark', x, y);
+        else if (branch.has(x + ',' + y)) put(a, 'bark', x, y);
+        continue;
+      }
+      let cl = 'leaf';
+      if (!crown(x, y + 1) || !crown(x + 1, y)) cl = 'leafDk';
+      else if (!crown(x, y - 1) || !crown(x - 1, y)) cl = 'leafHi';
+      else for (const [px, py, pr] of puffs) {
+        const d = Math.hypot(x + .5 - px, y + .5 - py);
+        if (Math.hypot(x + .5 - (px - pr * .35), y + .5 - (py - pr * .35)) < pr * .42) { cl = 'leafHi'; break; }
+        if (d > pr * .8 && d < pr * 1.15 && x + .5 - px + y + .5 - py > 0) cl = 'leafDk';
+      }
+      if (step === 1 && cl === 'leaf' && (x * 5 + y * 3) % 7 === 0) cl = 'treeShade';   // gaps where leaves fell
+      put(a, cl, x, y);
+    }
+    t = { art, shadow }; treeCache.set(key, t); return t;
+  }
+  // A stump w x h px (a fallen tree's cell), with a sprout n px tall on it (0: none): (w + 2) x (h + 2) with the cell
+  // at (1, 1). A cut top (light, its rings) over a short round trunk with a root on each side, outlined in ink.
+  const stumpCache = new Map();
+  function stumpArt(w, h, n) {
+    const key = w + ',' + h + ',' + n;
+    let cv = stumpCache.get(key); if (cv) return cv;
+    cv = mk(w + 2, h + 2); const c = ctx2d(cv);
+    const sw = Math.max(4, R(w * .375)), x0 = (w - sw) >> 1, y0 = h - 5, sx = x0 + (sw >> 1);
+    const cell = new Map(), set = (x, y, cl) => cell.set(x + ',' + y, [x, y, cl]);
+    for (let i = 1; i < sw - 1; i++) set(x0 + i, y0, 'stumpTop');
+    for (let i = 0; i < sw; i++) { set(x0 + i, y0 + 1, 'stumpTop'); set(x0 + i, y0 + 2, i === sw - 1 ? 'barkDk' : 'bark'); set(x0 + i, y0 + 3, i === sw - 1 ? 'barkDk' : 'bark'); }
+    set(sx - 1, y0 + 1, 'barkDk'); set(sx, y0, 'bark');                                   // the rings
+    set(x0 - 1, y0 + 3, 'bark'); set(x0 + sw, y0 + 3, 'barkDk');                          // the roots
+    for (let j = 1; j <= n; j++) set(sx, y0 - j, 'leafHi');                               // the sprout: a stem,
+    if (n >= 2) { set(sx - 1, y0 - n, 'leaf'); set(sx + 1, y0 - n, 'leaf'); }             // a leaf each side at its tip,
+    if (n >= 4) { set(sx - 2, y0 - n + 1, 'leaf'); set(sx + 2, y0 - n, 'leafHi'); }      // and wider when grown
+    inkOutline(c, w, h, (x, y) => cell.has(x + ',' + y));
+    for (const [x, y, cl] of cell.values()) { c.fillStyle = PAL[cl]; c.fillRect(x + 1, y + 1, 1, 1); }
+    c.fillStyle = PAL.litter; c.fillRect(x0 - 3, y0 + 4, 2, 1); c.fillRect(x0 + sw + 2, y0 + 1, 2, 1);   // leaves it shed
+    stumpCache.set(key, cv); return cv;
+  }
 
   // puddle outline: game.mjs puddleShape (64 points about the centre and the farthest one's distance, cached per pool)
   function poolOutline(p, f, scale) { return GS.RULES.puddleShape(p).points.map(v => [(p.x + v.x * f) * scale, (p.y + v.y * f) * scale]); }
@@ -1390,7 +1540,7 @@
     const st = GS.stage(snap.stage || 'tutorial'); if (!st) return;
     c.save(); c.beginPath(); c.rect(x, y, 40, 24); c.clip();
     c.drawImage(GS.mapCanvas(st.id, 1 / 30), x, y);
-    GS.drawBlocks(c, snap.blocks || st.blocks, x, y, 1 / 30, frame);   // sand: as it stands now (live) or at the start
+    GS.drawBlocks(c, snap.blocks || st.blocks, x, y, 1 / 30, frame, null, { look: st.look });   // sand or trees: as they stand now (live) or at the start
     GS.drawDoors(c, snap.doors || st.doors, x, y, 1 / 30);             // doors: likewise
     st.pools.forEach((p, i) => {
       const s = snap.pools ? snap.pools[i] : null, ratio = s && s.ratio != null ? s.ratio : 1;
@@ -1575,6 +1725,11 @@
     // the rooms lab stage: a sliding door running open, and knocking shut
     door: [{ w: 'noise', d: 7, lp: 2600, g: 0.3 }, { w: 'tri', f: 240, f1: 300, d: 6, g: 0.3 }],
     doorShut: [{ w: 'noise', d: 4, lp: 1400, g: 0.25 }, { w: 'tri', f: 150, f1: 90, d: 5, at: 3, g: 0.6 }],
+    // the forest lab stage: leaves shaken by a hit, a tree cracking and falling, a sprout standing up again as a tree
+    rustle: [{ w: 'noise', d: 4, lp: 4200, g: 0.25 }, { w: 'noise', d: 3, lp: 2600, at: 3, g: 0.15 }],
+    timber: [{ w: 'sq', f: 260, f1: 150, d: 5, g: 0.3 }, { w: 'noise', d: 6, lp: 2000, at: 3, g: 0.5 }, { w: 'noise', d: 14, lp: 600, at: 8, g: 0.9 },
+      { w: 'tri', f: 110, f1: 45, d: 12, at: 9, g: 1.2 }],
+    sprout: [{ w: 'tri', f: 660, f1: 990, d: 5, g: 0.4 }, { w: 'tri', f: 990, f1: 1320, d: 6, at: 5, g: 0.35 }, { w: 'noise', d: 6, lp: 3000, at: 4, g: 0.15 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

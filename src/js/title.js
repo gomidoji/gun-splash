@@ -490,11 +490,7 @@
     return opRes;
   }
   const isWater = (col, v) => v === col.water || v === col.waterDk;   // open water on a floor
-  function hash2(a, b) {
-    let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
+  const hash2 = GS.hash2;
   // Outside the courtyard (world units; the courtyard is the whole world, game.mjs CONFIG): a curb around it, the
   // street leading south from its middle (asphalt, curbs, a dashed centre line) and stone paving everywhere else, with
   // rain puddles on the street and the paving. Fine detail (grout, dashes, puddles) is left out where it would be
@@ -770,7 +766,7 @@
   // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8
   function drawPreview(c, st, x, y, f) {
     c.drawImage(GS.mapCanvas(st.id, MAP.s), x, y);
-    GS.drawBlocks(c, st.blocks, x, y, MAP.s, f);
+    GS.drawBlocks(c, st.blocks, x, y, MAP.s, f, null, { look: st.look });
     GS.drawDoors(c, st.doors, x, y, MAP.s);
     GS.drawPuddles(c, st.id, st.pools.map(p => GS.poolLevel(p.initial, p.capacity)), x, y, MAP.s, f);
     GS.drawPumps(c, st.id, null, x, y, MAP.s, f);

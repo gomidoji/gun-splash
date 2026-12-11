@@ -39,6 +39,16 @@ export function floodFill(g, start = { x: 110, y: 360 }) {
   return queue;
 }
 
+// The middle of a rect (a block, a wall).
+export const centerOf = b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+// Puts actor 0 at p (aim toward q) and every other actor far away in a corner, out of the way.
+export function place(g, p, q) {
+  const [you, ...rest] = g.actors;
+  Object.assign(you, { x: p.x, y: p.y, aim: q ? Math.atan2(q.y - p.y, q.x - p.x) : 0 });
+  rest.forEach((a, i) => Object.assign(a, { x: 60 + i * 30, y: 650 }));
+}
+
 // n updates of 1/60 s, all with the same input.
 export function ticks(g, n, input = {}) {
   for (let i = 0; i < n; i++) g.update(1 / 60, input);

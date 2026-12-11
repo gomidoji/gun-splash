@@ -3,18 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, STAGES, CONFIG, ZONE, SAND, ITEMS, ITEM_RULES, CELL, WEAPONS, distance, longRayEnd } from '../src/game.mjs';
-import { advance, conserved, fire, floodFill, near, quietGame } from './helpers.mjs';
+import { advance, centerOf, conserved, fire, floodFill, near, place, quietGame } from './helpers.mjs';
 
 // The special stage, started, with every bot standing still, keeping its aim and never firing.
 const quietSpecial = (seed = 7) => quietGame(seed, 'special');
 const blockAt = (g, c, r) => g.blocks.find(b => b.x === c * CELL && b.y === r * CELL);
-const centerOf = b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
-// Puts actor 0 at p (aim toward q) and every other actor far away in a corner, out of the way.
-function place(g, p, q) {
-  const [you, ...rest] = g.actors;
-  Object.assign(you, { x: p.x, y: p.y, aim: q ? Math.atan2(q.y - p.y, q.x - p.x) : 0 });
-  rest.forEach((a, i) => Object.assign(a, { x: 60 + i * 30, y: 650 }));
-}
 
 test('the special stage comes last, is marked special and has sand', () => {
   const st = STAGES[STAGES.length - 1];

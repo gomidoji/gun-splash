@@ -32,7 +32,7 @@
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
   // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1 };
+  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -760,6 +760,12 @@
       else if (p.type === 'tag') { const [x, y] = scr(s, p.x, p.y - k * 0.5); GS.text8(c, p.text, clamp(x, 24, 232), y - 4, { set: p.set || 'H3', align: 'center' }); }
       // sand: a chunk thrown up and falling back (map px per frame, gravity 0.06); dust: a puff left behind a dash
       else if (p.type === 'sand') { const [x, y] = scr(s, p.x + p.vx * k, p.y + p.vy * k + 0.03 * k * k); GS.rect(c, x - 1, y - 1, 2, 2, k < 8 ? 'sandTop' : 'sandSide'); }
+      // leaf: tossed up from a tree, then drifting down and swaying; chip: a splinter of bark (as sand)
+      else if (p.type === 'leaf') {
+        const up = Math.min(k, 6), [x, y] = scr(s, p.x + p.vx * up + Math.sin((k + p.ph) * .3) * 1.5, p.y - up * .5 + Math.max(0, k - 6) * .12);
+        GS.rect(c, x, y, (k + p.ph) % 8 < 4 ? 2 : 1, 1, p.ph & 1 ? 'leafHi' : 'leaf');
+      }
+      else if (p.type === 'chip') { const [x, y] = scr(s, p.x + p.vx * k, p.y + p.vy * k + 0.03 * k * k); GS.rect(c, x - 1, y - 1, 2, 1, k < 8 ? 'bark' : 'barkDk'); }
       else if (p.type === 'dust') { const [x, y] = scr(s, p.x, p.y - k * 0.25); if (k < 8 || GS.blink(k, 2, 2)) GS.rect(c, x - 1, y - 1, 2, 2, k < 5 ? 'white' : 'gray'); }
     }
   }
@@ -849,7 +855,7 @@
     const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE;
     L.bg1.drawImage(GS.mapCanvas(stage, SC), ox, oy);
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);
-    GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp);   // sand (live), over the zone's ring (the fort)
+    GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, s.trees);   // sand (live), over the zone's ring (the fort); a forest's trees
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
     GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
     if (s.waves) drawSea(L.bg2, ox, oy, f);
@@ -1159,7 +1165,7 @@
     ring(c, mx - 1, my - 1, 122, 74, 'frameHi');
     c.save(); c.beginPath(); c.rect(mx, my, 120, 72); c.clip();
     c.drawImage(GS.mapCanvas(stage, 0.1), mx, my);
-    GS.drawBlocks(c, s.blocks, mx, my, 0.1, f);
+    GS.drawBlocks(c, s.blocks, mx, my, 0.1, f, s.sandHp, s.trees);
     GS.drawDoors(c, s.doors, mx, my, 0.1);
     GS.drawPuddles(c, stage, s.pools.map(p => p.level), mx, my, 0.1, f);
     GS.drawZone(c, mx, my, 0.1, s.zone, f);
@@ -1369,8 +1375,12 @@
     hp6: '通常弾 1発で ダウン!', hp4: 'あと 1発で ダウン!', blue25: 'ブルー あと5秒で かち!', orange25: 'オレンジ あと5秒で かち!',
     left15: 'のこり 15秒!', hints: ['陣地の中は ダメージ×2', 'ポンプ中は うてない!', '水が へった! 水たまりへ'],
     demo: ['水たまりで 水を ほきゅう!', '陣地を とると こうげき×2!', 'ぜんめつ させても かち!', '陣地を 30秒 とれば かち!'],
-    // the special stage: its two hints at the start, YOU's item lines, the tag over whoever takes an item
+    // a stage with sand: its hints at the start (the second with items only); YOU's item lines, the tag over whoever
+    // takes an item
     sand: ['すなは うつと くずれる!', 'ひかる すなに アイテム!'],
+    // the forest (a stage with look 'forest'): its hints at the start (the second where trees grow again), and the
+    // long barrel's once YOU picks it (tests/lab.test.mjs checks that they fit the ROM)
+    forest: ['きは うつと たおれる!', 'たおれた きは また はえる!', 'ロングで 1れつ なぎたおせ!'],
     drop: 'アイテムが ふってくる!',   // a stage with drop pads: its hint at the start
     // a stage with a tide: TIDE_RULES.warn seconds before each wave, its pool's side (top: ▲) and compass name (<= 3
     // glyphs); the rule, once at the start (the two pools' names). tests/lab.test.mjs checks these lines fit the ROM
@@ -1430,8 +1440,13 @@
       hpShown: g.actors[0].hp, userAim: null, wedge: null, dryAt: g.puddles.map(() => -1), dim: false, endE: null,
       assistId: -1, lockId: -1, lockF: 0, stop: 0,
       fieldWater: 0, fieldTotal: Math.round(g.initialTotalWater - g.actors.length * C.initialWater),
-      // the Game's sand blocks and lying items (empty but on the special stage), and a block's full hp (its cracks)
+      // the Game's sand blocks and lying items (empty but on a stage with sand: the special stage, the forest), and a
+      // block's full hp (its cracks, a tree's worn steps)
       blocks: g.blocks, items: g.items, sandHp: app.rules.SAND.hp,
+      // a forest (look 'forest'): its blocks drawn as trees (GS.drawBlocks opts; now: the match's seconds); each
+      // block's hp as last seen (a drop is a hit: leaves fall); the frames the last rustle and tree fall were heard
+      trees: GS.stage(id).look === 'forest' ? { look: 'forest', now: 0, regrow: g.stage.regrow || 0 } : null,
+      blockHp: g.blocks.map(b => b.hp), rustleF: -99, timberF: -1,
       // the drop pads (a stage with pads) and the seconds until each one's next item lands (-1: one lies there)
       pads: g.pads, padIn: [],
       // the sliding doors (a stage with doors): g: the Game's; open: as last seen; slide: 0 shut .. 1 open, as drawn
@@ -1468,6 +1483,7 @@
   function syncView(v) {
     const app = GS.app, g = app.game, rules = app.rules, C = rules.CONFIG;
     v.remaining = g.remainingTime(); v.scores = g.scores.slice();
+    if (v.trees) v.trees.now = g.time;
     v.zone = g.contested ? 'contest' : g.zoneOwner === 0 ? 'blue' : g.zoneOwner === 1 ? 'orange' : 'neutral';
     v.x2 = g.zoneOwner == null ? null : TEAMS[g.zoneOwner];
     v.capturing = g.state === 'playing' ? v.x2 : null;
@@ -1542,6 +1558,7 @@
   function processMatch(v) {
     const g = GS.app.game, demo = v.kind === 'demo';
     const fx = matchEffects(v, g);
+    matchTrees(v, g);
     matchDust(v);
     matchDoors(v);
     const kills = matchHits(v, g, fx);
@@ -1563,7 +1580,8 @@
       if (e.kind === 'splash') v.parts.push({ type: 'drip', x: e.x * SC, y: e.y * SC, t0: f, dur: 8 });
       else if (e.kind === 'beam') { v.beams.push({ x0: e.x * SC, y0: e.y * SC, x1: e.endX * SC, y1: e.endY * SC, t0: f, dur: 14 }); beamBoost[e.owner] = !!e.boosted; }
       else if (e.kind === 'hit') hitAt.set(e.x + ',' + e.y, e);
-      else if (e.kind === 'crumble') sandBurst(v, e);
+      else if (e.kind === 'crumble') { if (v.trees) treeFall(v, e); else sandBurst(v, e); }
+      else if (e.kind === 'regrow') treeGrow(v, e);
       else if (e.kind === 'glow') v.parts.push({ type: 'spark', x: e.x * SC, y: e.y * SC, t0: f, dur: 8 });   // a block lights up
       else if (e.kind === 'item') {
         // the tag over whoever took it; YOU's chime at once (the message line may wait in the queue)
@@ -1574,6 +1592,13 @@
       }
     }
     return { hitAt, beamBoost };
+  }
+  // a sound from map px (x, y), panned to it, when that point lies within m px of the field (a thing heard a little
+  // beyond what is seen); true when it was queued
+  function sfxNear(v, sfx, x, y, m) {
+    const [sx, sy] = scr(v, x, y);
+    if (!(sx > -m && sx < 256 + m && sy > FY0 - m && sy < FY1 + m)) return false;
+    v.ev.push({ sfx, pan: panOf(v, x) }); return true;
   }
   // a broken sand block: chunks thrown up from it, and its crumble sound when it is near the screen. An item
   // coming out sparkles; one that was hidden (the block did not glow) also gets a "!".
@@ -1587,16 +1612,42 @@
       v.parts.push({ type: 'spark', x, y, t0: f, dur: 8 });
       if (!e.glow) v.parts.push({ type: 'tag', x, y: y - 12, t0: f, dur: 30, text: '!', set: 'H3' });
     }
-    const [sx, sy] = scr(v, x, y);
-    if (sx > -48 && sx < 304 && sy > FY0 - 48 && sy < FY1 + 48) v.ev.push({ sfx: 'crumble', pan: panOf(v, x) });
+    sfxNear(v, 'crumble', x, y, 48);
+  }
+  // a forest: a hit on a tree shakes leaves off it (and rustles, near the screen; one rustle every 4f at most)
+  function matchTrees(v, g) {
+    if (!v.trees) return;
+    g.blocks.forEach((b, i) => {
+      const was = v.blockHp[i]; v.blockHp[i] = b.hp;
+      if (!(b.hp < was) || b.hp <= 0) return;
+      const x = (b.x + b.w / 2) * SC, y = (b.y + b.h / 3) * SC, f = v.f;
+      for (let j = 0; j < 3; j++) v.parts.push({ type: 'leaf', x: x + (j - 1) * 4, y, vx: (j - 1) * .3, ph: (b.id * 3 + j + f) % 16, t0: f, dur: 28 });
+      if (f - v.rustleF >= 4 && sfxNear(v, 'rustle', x, y, 16)) v.rustleF = f;
+    });
+  }
+  // a tree falling: a burst of leaves and splinters, and it cracks and thuds near the screen
+  function treeFall(v, e) {
+    const x = e.x * SC, y = e.y * SC, f = v.f;
+    for (let i = 0; i < 9; i++) v.parts.push({ type: 'leaf', x: x + (i - 4) * 2, y: y - 3, vx: (i - 4) * .25, ph: i * 5 % 16, t0: f, dur: 36 });
+    for (let i = 0; i < 4; i++) {
+      const an = -Math.PI / 2 + (i / 3 - 0.5) * 2;
+      v.parts.push({ type: 'chip', x, y: y + 2, vx: Math.cos(an) * .5, vy: Math.sin(an) * .6, t0: f, dur: 16 });
+    }
+    if (v.timberF !== f && sfxNear(v, 'timber', x, y, 48)) v.timberF = f;
+  }
+  // a tree standing again from its stump: a puff of leaves, and a chirp near the screen
+  function treeGrow(v, e) {
+    const x = e.x * SC, y = e.y * SC, f = v.f;
+    v.parts.push({ type: 'spark', x, y, t0: f, dur: 8 });
+    for (let i = 0; i < 4; i++) v.parts.push({ type: 'leaf', x: x + (i - 1.5) * 4, y: y - 4, vx: (i - 1.5) * .2, ph: i * 3, t0: f, dur: 20 });
+    sfxNear(v, 'sprout', x, y, 16);
   }
   // sliding doors: each slides open or shut over a few frames, and is heard on the screen and a little beyond
   function matchDoors(v) {
     for (const d of v.doors) {
       if (d.open !== d.g.open) {
         d.open = d.g.open;
-        const mx = (d.x + d.w / 2) * SC, [sx, sy] = scr(v, mx, (d.y + d.h / 2) * SC);
-        if (sx > -32 && sx < 288 && sy > FY0 - 32 && sy < FY1 + 32) v.ev.push({ sfx: d.open ? 'door' : 'doorShut', pan: panOf(v, mx) });
+        sfxNear(v, d.open ? 'door' : 'doorShut', (d.x + d.w / 2) * SC, (d.y + d.h / 2) * SC, 32);
       }
       d.slide = d.open ? Math.min(1, d.slide + 1 / DOOR_OPEN) : Math.max(0, d.slide - 1 / DOOR_SHUT);
     }
@@ -1725,8 +1776,8 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand, drop pads and sliding doors: once; a tide: its rule once, then each wave as it comes
-  // and lands); then keep the values the next step compares with
+  // line, a stage's own (sand, drop pads and sliding doors: once; the forest's long-barrel line once YOU holds it; a
+  // tide: its rule once, then each wave as it comes and lands); then keep the values the next step compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1743,10 +1794,16 @@
         if (!v.tips.pump && you.tapId) { v.tips.pump = 1; pushMsg(v, 'tip', TXT.hints[1], 'std'); }
         if (!v.tips.water && you.water < 15) { v.tips.water = 1; pushMsg(v, 'tip', TXT.hints[2], 'std'); }
       }
-      if (v.blocks.length && !v.tips.sand && v.f > CD_MSG) {   // a stage with sand: its two hints, once, after the start line
+      if (v.blocks.length && !v.tips.sand && v.f > CD_MSG) {   // a stage with sand: its hints, once, after the start line
         v.tips.sand = 1;
-        pushMsg(v, 'tip', TXT.sand[0], 'std');
-        pushMsg(v, 'sand', TXT.sand[1], 'std');
+        if (v.trees) { pushMsg(v, 'tip', TXT.forest[0], 'std'); if (v.trees.regrow) pushMsg(v, 'sand', TXT.forest[1], 'std'); }
+        else pushMsg(v, 'tip', TXT.sand[0], 'std');
+        if (g.stage && g.stage.items) pushMsg(v, 'sand', TXT.sand[1], 'std');
+      }
+      // the forest's long-barrel line, once a living YOU holds it and the start hints have left the queue (a line of the
+      // same kind would replace one still waiting there)
+      if (v.trees && !v.tips.long && you.alive && v.f > CD_MSG && youWeapon() === 'long' && !v.msg.q.some(m => m.kind === 'tip' || m.kind === 'sand')) {
+        v.tips.long = 1; pushMsg(v, 'long', TXT.forest[2], 'std');
       }
       if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
       // a stage with sliding doors: its hints, once
@@ -1900,7 +1957,7 @@
   }
   function enterSpectate(v) {
     v.kind = 'spectate'; v.follow = 0; v.wedge = null; v.userAim = null; v.assistId = -1; pickFollow(v);
-    v.msg.q = v.msg.q.filter(m => m.kind !== 'lowhp' && m.kind !== 'tip');   // YOU's own warnings are stale now
+    v.msg.q = v.msg.q.filter(m => m.kind !== 'lowhp' && m.kind !== 'tip' && m.kind !== 'long');   // YOU's own warnings are stale now
     const cur = v.msg.cur;
     if (cur && (cur.kind === 'lowhp' || cur.kind === 'tip') && cur.t < cur.dur + 6) cur.t = cur.dur + 6;
     GS.go('play', 'spectate', { live: true, cont: true, keepFx: true });
