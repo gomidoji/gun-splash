@@ -590,9 +590,32 @@
     }
     return atlas.get(ch);
   }
+  // DotGothic16 draws × half-width, at a small letter's height, and the ROM gives it a full-width cell (jAdv): as the
+  // font has it, it sits in the left half of its cell, low beside a digit. J16_MOVE: the dots of such a character
+  // are moved [right, down] inside its cell, × to the middle of the cell and of a digit's height. A glyph that is
+  // not half-width (a fallback font's), or that the move would cut, stays as it is. (tests/fonts.test.mjs reads the
+  // table and checks it against the atlas.)
+  const J16_MOVE = { '×': [4, -2] };
+  function movedMask(ch, m) {
+    const mv = J16_MOVE[ch];
+    if (!mv) return m;
+    const w = m.w, bits = new Uint8Array(w * 16);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < w; x++) if (m.bits[y * w + x]) {
+      const nx = x + mv[0], ny = y + mv[1];
+      if (x >= w >> 1 || nx < 0 || nx >= w || ny < 0 || ny > 15) return m;
+      bits[ny * w + nx] = 1;
+    }
+    return Object.assign({}, m, { bits });
+  }
+  // a character's 16-dot mask: the atlas's, else drawn with the font; moved by J16_MOVE, then kept
   function jMask(ch) {
-    let m = J16.masks.get(ch) || atlasMask(ch);
-    if (m) { J16.masks.set(ch, m); return m; }
+    let m = J16.masks.get(ch);
+    if (!m) { m = movedMask(ch, atlasMask(ch) || fontMask(ch)); J16.masks.set(ch, m); }
+    return m;
+  }
+  // a character the atlas lacks, drawn with the font and made 1-bit (Step 1, else Step 2, above)
+  function fontMask(ch) {
+    let m;
     const cw = jAdv(ch);
     jctx.font = '16px ' + J16.family; jctx.textBaseline = 'top'; jctx.fillStyle = '#ffffff';
     let best = null;
@@ -613,7 +636,7 @@
       m = { w: cw, bits, method: '4x', px: b.px, py: J16.py, mid: best.mid };
     }
     J16.method = m.method;
-    J16.masks.set(ch, m); return m;
+    return m;
   }
   GS.measure16 = function (str) { let w = 0; for (const ch of String(str)) w += jAdv(ch); return w; };
   const CJK = /[㐀-鿿豈-﫿]/;

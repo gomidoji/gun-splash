@@ -45,14 +45,18 @@ test('every bundled font comes with its OFL license text', async () => {
   }
 });
 
-test('the ROM glyph atlas has every ROM character DotGothic16 has, as well-formed 16-dot glyphs', async () => {
-  // The file is read as data, never run: it must be exactly what fonts.mjs writes, one comment and one assignment
-  // of two string literals. (A generated file is where a change slips past a review.)
+// The ROM glyph atlas: list: its characters; bytes: their glyphs, one after another (romWidth(ch) * 2 bytes each).
+// The file is read as data, never run: it must be exactly what fonts.mjs writes, one comment and one assignment of
+// two string literals. (A generated file is where a change slips past a review.)
+async function readAtlas() {
   const source = (await readFile(new URL('../src/' + ATLAS_FILE, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const m = /^\/\*(?:[^*]|\*(?!\/))*\*\/\n\(window\.GS = window\.GS \|\| \{\}\)\.J16_ATLAS = \{\n  chars: ("(?:[^"\\\n]|\\.)*"),\n  data: ("[A-Za-z0-9+/=]*"),\n\};\n$/.exec(source);
   assert.ok(m, ATLAS_FILE + ' is one comment and the atlas, as fonts.mjs writes it');
-  const chars = JSON.parse(m[1]), data = JSON.parse(m[2]);
-  const bytes = Buffer.from(data, 'base64'), list = [...chars];
+  return { list: [...JSON.parse(m[1])], bytes: Buffer.from(JSON.parse(m[2]), 'base64') };
+}
+
+test('the ROM glyph atlas has every ROM character DotGothic16 has, as well-formed 16-dot glyphs', async () => {
+  const { list, bytes } = await readAtlas();
   assert.equal(bytes.length, list.reduce((n, ch) => n + romWidth(ch) * 2, 0), 'data length matches the characters');
   // the ROM characters of chars.txt that the bundled DotGothic16 files hold
   const css = await text('fonts.css'), dot = new Set();
@@ -67,6 +71,42 @@ test('the ROM glyph atlas has every ROM character DotGothic16 has, as well-forme
     assert.ok(glyph.some(b => b !== 0), `${ch} has dots`);
     assert.ok(glyph.some(b => b !== 0xFF), `${ch} is not solid`);
   }
+});
+
+test('the ROM moves the half-width × of DotGothic16 to the middle of its full-width cell, at the height of a digit', async () => {
+  // js/core.js J16_MOVE, read as data: the dots of a character are moved [right, down] inside its cell
+  const core = (await readFile(new URL('../src/js/core.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const table = /\n  const J16_MOVE = \{ ([^}\n]*) \};\n/.exec(core);
+  assert.ok(table, 'js/core.js has the J16_MOVE table, on one line');
+  const moves = [...table[1].matchAll(/'(.)': \[(-?\d+), (-?\d+)\]/gu)];
+  assert.equal(moves.map(m => m[0]).join(', '), table[1], 'every entry of the table is read');
+  assert.ok(moves.some(m => m[1] === '×'), 'the table moves ×');
+  // the dots of a character of the atlas as [x, y], and the first and last column (k 0) or row (k 1) with a dot
+  const { list, bytes } = await readAtlas();
+  const dots = ch => {
+    assert.ok(list.includes(ch), `the atlas has ${ch}`);
+    const w = romWidth(ch), found = [];
+    let p = 0;
+    for (const c of list) { if (c === ch) break; p += romWidth(c) * 2; }
+    for (let y = 0; y < 16; y++) for (let x = 0; x < w; x++) if (bytes[p + ((y * w + x) >> 3)] & (0x80 >> (x & 7))) found.push([x, y]);
+    return found;
+  };
+  const span = (found, k) => [Math.min(...found.map(d => d[k])), Math.max(...found.map(d => d[k]))];
+  for (const [, ch, right, down] of moves) {
+    const font = dots(ch), moved = font.map(([x, y]) => [x + +right, y + +down]);
+    assert.equal(romWidth(ch), 16, `${ch} has a full-width cell`);
+    assert.ok(font.every(([x]) => x < 8), `the font draws ${ch} half-width: in the left half of the cell`);
+    assert.ok(moved.every(([x, y]) => x >= 0 && x < 16 && y >= 0 && y < 16), `${ch} stays in its cell`);
+    const [left, last] = span(moved, 0);
+    assert.equal(left, 15 - last, `${ch} is in the middle of its cell: as far from its left edge as from its right`);
+  }
+  // ×: centred on a digit's height (the font draws it at a small letter's height, low beside a digit)
+  const times = moves.find(m => m[1] === '×'), rows = span(dots('×'), 1).map(y => y + +times[3]);
+  for (const digit of '0123456789') {
+    const [top, bottom] = span(dots(digit), 1);
+    assert.equal(rows[0] + rows[1], top + bottom, `× is at the middle of the height of ${digit}`);
+  }
+  assert.deepEqual([span(dots('×'), 0).map(x => x + +times[2]), rows], [[4, 11], [4, 12]]);
 });
 
 test('both pages load the ROM glyph atlas right before js/core.js (which looks for it as it starts)', async () => {
