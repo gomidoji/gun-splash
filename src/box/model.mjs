@@ -30,9 +30,13 @@ const FLAP = 0.62, DUST = 0.55;
 // flap): the sides' dark, the top's navy
 const SIDE_INK = 0x101828, TOP_INK = 0x182850;
 
-// printed card under a clear coat: matt enough to read, glossy enough to catch the studio's soft boxes; under the
-// print, the card's fine grain, as big on every face (size: the face's width and height)
-const coat = { roughness: 0.55, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.3 };
+// printed card under a clear coat: the coat is what shines, the print under it hardly at all. The lamps are points
+// where a studio's are soft boxes, so the coat is this rough to them (their glints come out as wide as a soft box's
+// would), and less rough by ROOM to the room it mirrors (the soft boxes and fill cards there show as soft shapes
+// with edges, not as a haze). Under the print, the card's fine grain, as big on every face (size: the face's width
+// and height).
+const coat = { roughness: 0.55, metalness: 0, specularIntensity: 0.3, clearcoat: 0.75, clearcoatRoughness: 0.24 };
+const ROOM = 0.1;
 const GRAIN_TILE = 0.8;
 const print = (map, grain, [sw, sh]) => {
   const bumpMap = grain.clone();   // a clone is marked for upload already (Texture.copy sets needsUpdate)
@@ -40,6 +44,21 @@ const print = (map, grain, [sw, sh]) => {
   return new THREE.MeshPhysicalMaterial({ map, bumpMap, bumpScale: 0.35, ...coat });
 };
 const ink = color => new THREE.MeshPhysicalMaterial({ color, ...coat });
+
+// The coat after thirty years in a drawer: no longer even. Where a hand held the box and where it was rubbed, the coat
+// is duller: it mirrors the room less sharply, and a little less of it. Nothing else changes, so the marks show only
+// in a reflection: faintly inside a broad one, and most at the edge of one, where a duller place spreads the light.
+// Two pictures say where (wearTexture and fineTexture, below): the marks, one picture for the whole box with a piece
+// for each face (WEAR: its x, y, width, height in the picture's pixels, about 40 to a unit; `plain` has no marks,
+// for the ink on the flaps, which were folded away inside), and the fine lines, a small picture repeated, FINE_TILE
+// units a tile.
+const WEAR_SIZE = 512, FINE_TILE = 2.4;
+const WEAR = {
+  front: [0, 0, 198, 440], back: [200, 0, 198, 440], left: [400, 0, 55, 440], right: [457, 0, 55, 440],
+  top: [0, 444, 198, 66], bottom: [200, 444, 198, 66], plain: [400, 444, 112, 66],
+};
+// where the coat is at its dullest: how much rougher it is to the room, and how much of its strength is gone
+const DULL = 0.2, THIN = 0.7;
 // the plain gray card, its fibres from a picture drawn once (its colour times the card's)
 const plain = (color, fibre) => new THREE.MeshStandardMaterial({ color, map: fibre, roughness: 0.92, metalness: 0 });
 
@@ -55,7 +74,44 @@ export function buildBox(tex) {
   const faces = [];
   const fibre = fibreTexture(), grain = grainTexture();
   const lining = plain(0x84848a, fibre), grayCard = plain(0x9a9a9e, fibre), core = plain(0xc8c6c0, fibre);
-  const sideInk = ink(SIDE_INK);
+  const marks = wearTexture(), fine = fineTexture();
+  marks.anisotropy = fine.anisotropy = tex.front.anisotropy;
+  // Gives a coated material its wear: its face's piece of the marks, and the fine lines at their own size on it
+  // ([sw, sh]: the face's size; without, the material is on card whose u, v are in FIBRE_TILE units), from a place of
+  // its own in their picture. The two pictures go where three.js takes a coat's strength and roughness from (so each
+  // has its own place and size on the face, and their copies share one upload each; what three.js itself reads of
+  // them, marks.r and lines.g, is 1 everywhere), and the shader reads the rest. How dull a place is: marks.g, and as
+  // far as it was worked (marks.b) the fine picture's scuffs (lines.b). The coat loses THIN of its strength where it
+  // is at its dullest, and along a hairline (lines.r, as far as the place was worked) more; and once the lamps are
+  // done it is set for the room: less rough by ROOM, and rougher by DULL at its dullest.
+  let worn = 0;
+  const wear = (material, face, [sw, sh] = [FIBRE_TILE, FIBRE_TILE]) => {
+    const [x, y, pw, ph] = WEAR[face];
+    const clearcoatMap = marks.clone(), lines = fine.clone();
+    if (face === 'plain') {   // one point in the middle of the piece, wherever on the card
+      clearcoatMap.repeat.set(0, 0);
+      clearcoatMap.offset.set((x + pw / 2) / WEAR_SIZE, 1 - (y + ph / 2) / WEAR_SIZE);
+    } else {
+      clearcoatMap.repeat.set(pw / WEAR_SIZE, ph / WEAR_SIZE);
+      clearcoatMap.offset.set(x / WEAR_SIZE, 1 - (y + ph) / WEAR_SIZE);
+    }
+    lines.repeat.set(sw / FINE_TILE, sh / FINE_TILE);
+    lines.offset.set(0.37 * worn, 0.61 * worn);
+    worn++;
+    material.clearcoatMap = clearcoatMap;
+    material.clearcoatRoughnessMap = lines;
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        vec3 coatMarks = texture2D( clearcoatMap, vClearcoatMapUv ).rgb;
+        vec3 coatLines = texture2D( clearcoatRoughnessMap, vClearcoatRoughnessMapUv ).rgb;
+        material.clearcoat *= ( 1.0 - ${THIN.toFixed(2)} * coatMarks.g ) * ( 1.0 - coatMarks.b * ( 1.0 - coatLines.r ) );`)
+        .replace('#include <lights_fragment_maps>', `material.clearcoatRoughness = clamp( material.clearcoatRoughness - ${ROOM.toFixed(2)}
+          + ${DULL.toFixed(2)} * ( coatMarks.g + coatMarks.b * coatLines.b ), 0.05, 1.0 );
+        #include <lights_fragment_maps>`);
+    };
+    return material;
+  };
+  const sideInk = wear(ink(SIDE_INK), 'plain');
   const mesh = (parent, geometry, material, { cast = true, take = true } = {}) => {
     const m = new THREE.Mesh(geometry, material);
     m.castShadow = cast;
@@ -71,20 +127,20 @@ export function buildBox(tex) {
   // left), the bottom from below with the front edge at the picture's top. The walls stop short of the top: the front
   // at the lid's underside (its cut edge shows in front of the lid's front fold), the back where the fold into the lid
   // begins, the sides under their dust flaps.
-  const wall = (map, n, u, along, top) => {
+  const wall = (face, n, u, along, top) => {
     const half = n.x ? c : a;   // half the wall's width: a side wall is as wide as the box is deep
     const m = mesh(group, foldedFace({
       n, u, v: Y, at: along, us: [-half, half], vs: [-b, top], round: [FOLD, FOLD, FOLD, 0], pic: [-half, half, -b, b],
-    }), print(map, grain, [2 * half, h]));
+    }), wear(print(tex[face], grain, [2 * half, h]), face, [2 * half, h]));
     faces.push(m);
   };
-  wall(tex.front, Z, X, c, b - WALL);
-  wall(tex.back, neg(Z), neg(X), c, b - FOLD);
-  wall(tex.left, neg(X), Z, a, b - 2 * WALL);
-  wall(tex.right, X, neg(Z), a, b - 2 * WALL);
+  wall('front', Z, X, c, b - WALL);
+  wall('back', neg(Z), neg(X), c, b - FOLD);
+  wall('left', neg(X), Z, a, b - 2 * WALL);
+  wall('right', X, neg(Z), a, b - 2 * WALL);
   faces.push(mesh(group, foldedFace({
     n: neg(Y), u: X, v: Z, at: b, us: [-a, a], vs: [-c, c], round: [FOLD, FOLD, FOLD, FOLD], pic: [-a, a, -c, c],
-  }), print(tex.bottom, grain, [w, d])));
+  }), wear(print(tex.bottom, grain, [w, d]), 'bottom', [w, d])));
 
   // The front wall's cut top, from its face to the lining, and on round each front corner to the side wall: the dust
   // flap's fold stops short of the corner, and there the side wall comes up as high as the front, so that the corner
@@ -184,7 +240,7 @@ export function buildBox(tex) {
     // the top's picture: across the box, and from its back (v 1) to its front (v 0), where the box's are
     const top = outside.map(({ p, n }) => ({ p: p.clone().setX(-a), n, v: THREE.MathUtils.clamp((c - (p.z - c + FOLD)) / d, 0, 1) }));
     const topGeometry = strip(top, new THREE.Vector3(w, 0, 0));
-    faces.push(mesh(lid, topGeometry, print(tex.top, grain, [w, d])));
+    faces.push(mesh(lid, topGeometry, wear(print(tex.top, grain, [w, d]), 'top', [w, d])));
     const across = (r, inward) => open => backFold(r, open, inward).map(({ p, n }) => [p.clone().setX(-a), p.clone().setX(a), n]);
     bent.push({ geometry: topGeometry, rows: across(FOLD) });
     const underside = [...backFold(FOLD - WALL, 0, true),
@@ -255,7 +311,7 @@ export function buildBox(tex) {
     s.lineTo(half, top);
     const g = cardUV(cardPiece(s, WALL));
     g.translate(0, 0, TUCK_FOLD - WALL);
-    mesh(flap, g, [ink(TOP_INK), grayCard, core], { take: false });
+    mesh(flap, g, [wear(ink(TOP_INK), 'plain'), grayCard, core], { take: false });
   }
 
   // The dust flaps on the side walls' tops: each turns on the middle of its fold (rotation.z: 0 stands it up over its
@@ -424,6 +480,235 @@ function grainTexture() {
     img.data.set([v, v, v, 255], i * 4);
   }
   g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// The coat's marks, drawn once (the same each time): red, 1; green, how dull the place is; blue, how much it was
+// worked (the fine lines show as far). Each face has its piece (WEAR), drawn in the face's own units from its bottom
+// left corner as it is seen from outside.
+function wearTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = WEAR_SIZE;
+  const g = cv.getContext('2d'), rnd = seeded(1993);
+  g.fillStyle = 'rgb(255,0,0)';
+  g.fillRect(0, 0, WEAR_SIZE, WEAR_SIZE);
+  // a soft patch: an ellipse (its half sizes, turned), full in the middle and gone at its rim
+  const patch = (x, y, rx, ry, turn, ink, a) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn);
+    g.scale(rx, ry);
+    const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    fade.addColorStop(0, `rgba(${ink},${a.toFixed(3)})`);
+    fade.addColorStop(0.55, `rgba(${ink},${(0.8 * a).toFixed(3)})`);
+    fade.addColorStop(1, `rgba(${ink},0)`);
+    g.fillStyle = fade;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  };
+  // makes a place duller, or more worked, by `amount` (added: the other colours stay)
+  const dull = (x, y, rx, ry, turn, amount) => { g.globalCompositeOperation = 'lighter'; patch(x, y, rx, ry, turn, '0,255,0', amount); };
+  const work = (x, y, rx, ry, turn, amount) => { g.globalCompositeOperation = 'lighter'; patch(x, y, rx, ry, turn, '0,0,255', amount); };
+  // A fingertip's print, its middle at x, y, the finger lying along `turn` (0: up the face; more: leaning to the
+  // right), `size` times a fingertip, `a` strong. Its grease dulls the coat along the skin's ridges, which arch
+  // across the finger: fullest where it pressed hardest (off its middle, a different way each time), gone at its rim,
+  // and never even along a ridge. Under them a faint smear, and a fainter one where the finger slid off; round it
+  // the hand worked the coat.
+  const fingerprint = (x, y, turn, size, a) => {
+    const rx = (0.24 + 0.05 * rnd()) * size, ry = (0.34 + 0.08 * rnd()) * size, pitch = 0.062, step = 0.05;
+    const qx = (rnd() - 0.5) * rx, qy = (rnd() - 0.5) * ry, crown = (rnd() - 0.3) * ry, arch = (0.25 + 0.3 * rnd()) * ry;
+    g.save();
+    g.translate(x, y);
+    g.rotate(-turn);
+    work(0, 0, 3 * rx, 2.4 * ry, 0, 0.3);
+    dull(0, 0, rx, ry, 0, 0.3 * a);
+    dull((rnd() - 0.5) * rx, -(0.5 + 0.4 * rnd()) * ry, 0.8 * rx, ry, 0, 0.2 * a);
+    g.globalCompositeOperation = 'lighter';
+    g.lineWidth = 0.55 * pitch;
+    // how high a ridge that starts at height `v` at the print's side has got by `u` across it
+    const ridge = (u, v) => v + arch * Math.exp(-(((v - crown) / ry) ** 2)) * (1 - (u / rx) ** 2);
+    // how much of a ridge shows at a point
+    const shows = (u, v) => Math.max(0, 1 - (u / rx) ** 2 - (v / ry) ** 2)
+      * (0.25 + 0.75 * Math.exp(-1.5 * (((u - qx) / rx) ** 2 + ((v - qy) / ry) ** 2)));
+    for (let v = -ry - arch; v < ry; v += pitch) {
+      for (let u = -rx; u < rx; u += step) {
+        const u1 = Math.min(rx, u + step), v0 = ridge(u, v), v1 = ridge(u1, v);
+        const s = shows((u + u1) / 2, (v0 + v1) / 2) * (0.4 + 0.6 * rnd());
+        if (s < 0.03) continue;
+        g.strokeStyle = `rgba(0,255,0,${(a * s).toFixed(3)})`;
+        g.beginPath();
+        g.moveTo(u, v0);
+        g.lineTo(u1, v1);
+        g.stroke();
+      }
+    }
+    g.restore();
+  };
+  // A rubbed place: soft patches run together about a bent line through x, y (`length` long along `turn`, about
+  // `width` wide), each a little off it and turned its own way, smaller toward the ends, so that it has no shape to
+  // name: duller by about `amount`, and worked.
+  const scuff = (x, y, length, width, turn, amount) => {
+    const n = Math.ceil(2.5 * length / width), bend = (rnd() - 0.5) * 0.8;
+    const dx = Math.sin(turn) * length / 2, dy = Math.cos(turn) * length / 2;
+    for (let i = 0; i < n; i++) {
+      const s = 2 * (i + rnd()) / n - 1, full = 1 - s * s, off = (rnd() - 0.5) * width;
+      const r = width * (0.45 + 0.5 * rnd()) * (0.55 + 0.45 * full), long = 1 + 0.8 * rnd();
+      const side = full * bend * length / 2 + off;
+      const px = x + s * dx - side * Math.cos(turn), py = y + s * dy + side * Math.sin(turn);
+      const lie = -turn + (rnd() - 0.5) * 1.6, a = amount * (0.25 + 0.5 * rnd()) * (0.3 + 0.7 * full);
+      dull(px, py, r, r * long, lie, a);
+      work(px, py, 1.2 * r, 1.2 * r * long, lie, 2.5 * a);
+    }
+  };
+  // draws a face's piece: w, h, the face's size
+  const on = (face, w, h, draw) => {
+    const [x, y, pw, ph] = WEAR[face];
+    g.save();
+    g.beginPath();
+    g.rect(x, y, pw, ph);
+    g.clip();
+    g.translate(x, y + ph);
+    g.scale(pw / w, -ph / h);
+    // every face: worked a little all over, and more here and there; the coat a little uneven; its four corners
+    // rubbed
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = 'rgba(0,0,255,0.12)';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5; i++) dull(rnd() * w, rnd() * h, 0.7 + rnd(), 0.8 + 1.6 * rnd(), rnd() * Math.PI, 0.04 + 0.06 * rnd());
+    for (let i = 0; i < 4; i++) work(rnd() * w, rnd() * h, 0.6 + rnd(), 0.8 + 1.4 * rnd(), rnd() * Math.PI, 0.1 + 0.2 * rnd());
+    for (const [cx, cy] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+      for (let i = 0; i < 3; i++) {
+        const px = cx + (rnd() - 0.5) * 0.4, py = cy + (rnd() - 0.5) * 0.4, r = 0.15 + 0.3 * rnd(), a = 0.15 + 0.2 * rnd();
+        dull(px, py, r, r * (1 + rnd()), rnd() * Math.PI, a);
+        work(px, py, 1.5 * r, 1.5 * r, 0, 2 * a);
+      }
+    }
+    draw();
+    g.restore();
+  };
+  // along the edge a wall stands on, where it slid on the shelf
+  const foot = (w, amount) => {
+    for (let i = 0; i < 9; i++) {
+      const x = rnd() * w, rx = 0.25 + 0.6 * rnd(), ry = 0.1 + 0.28 * rnd(), a = amount * (0.4 + 0.6 * rnd());
+      dull(x, 0, rx, ry, 0, a);
+      work(x, 0, 1.3 * rx, 1.6 * ry, 0, 1.5 * a);
+    }
+  };
+  const { w, h, d } = BOX;
+  on('front', w, h, () => {
+    foot(w, 0.3);
+    fingerprint(4.42, 3.5, -0.6, 1.15, 0.5);    // the right thumb, in from the right edge
+    fingerprint(0.72, 4.6, 0.65, 1.1, 0.4);     // the left, a little higher
+    fingerprint(1.0, 4.15, 0.9, 1.0, 0.18);     // and where it had lain before it took a better hold
+    // it lay under others in the drawer
+    scuff(2.1, 6.4, 2.4, 0.7, 0.5, 0.2);
+    scuff(3.2, 2.2, 1.7, 0.6, -1.1, 0.16);
+  });
+  on('back', w, h, () => {
+    foot(w, 0.35);
+    // the fingers of the hands whose thumbs were on the front: the right hand's (first to little), then the left's
+    fingerprint(1.2, 4.55, 1.0, 1.0, 0.55);
+    fingerprint(1.45, 3.7, 1.25, 1.05, 0.45);
+    fingerprint(1.25, 2.95, 1.5, 0.95, 0.28);
+    fingerprint(0.85, 2.4, 1.75, 0.8, 0.15);
+    fingerprint(3.95, 4.9, -1.05, 1.0, 0.38);
+    fingerprint(3.7, 4.0, -1.3, 1.05, 0.5);
+    fingerprint(3.95, 3.3, -1.6, 0.9, 0.2);
+    dull(2.6, 3.3, 1.2, 1.5, 0.3, 0.08);   // a palm
+    // it lay on its back, and was slid about
+    scuff(1.9, 7.1, 3.2, 1.0, 0.5, 0.26);
+    scuff(3.9, 6.1, 1.5, 0.7, -0.2, 0.18);
+    scuff(2.8, 1.5, 2.6, 0.8, 1.3, 0.24);
+  });
+  on('left', d, h, () => {   // the spine: a thumb here, and a finger on its top to tip it out of the row
+    foot(d, 0.35);
+    fingerprint(0.8, 4.4, 0.25, 1.15, 0.45);
+    fingerprint(0.6, 8.6, -0.4, 0.9, 0.25);
+    scuff(0.7, 6.6, 2.0, 0.5, 0.06, 0.16);
+  });
+  on('right', d, h, () => {   // and that hand's fingers here
+    foot(d, 0.35);
+    fingerprint(0.8, 5.25, -0.3, 1.0, 0.4);
+    fingerprint(0.65, 4.45, 0.1, 1.0, 0.3);
+    fingerprint(0.85, 3.7, 0.35, 0.9, 0.15);
+    scuff(0.8, 1.9, 1.6, 0.5, -0.1, 0.16);
+  });
+  on('top', w, d, () => {
+    fingerprint(3.3, 0.42, 0.15, 1.1, 0.42);   // the thumb that lifts the lid
+  });
+  on('bottom', w, d, () => {   // it stood on this, and was pushed home on it
+    scuff(1.4, 0.7, 2.2, 0.8, 1.3, 0.3);
+    scuff(3.7, 0.8, 2.4, 0.8, 1.8, 0.3);
+    scuff(2.6, 0.5, 1.2, 0.5, 0.4, 0.2);
+  });
+  return new THREE.CanvasTexture(cv);
+}
+
+// The coat's fine lines, drawn once (the same each time), repeated. Red, the coat left along a hairline: a few, short,
+// each a gentle arc, lying any way. Green, 1. Blue, the scuffs of a worked place: a haze, uneven in soft clouds, and
+// in it short fine strokes, most of them near the box's long way.
+function fineTexture() {
+  const size = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const g = cv.getContext('2d'), rnd = seeded(8191);
+  g.fillStyle = 'rgb(255,255,60)';
+  g.fillRect(0, 0, size, size);
+  // calls draw(ox, oy) for the picture itself and for each neighbour (a picture's width or height over) that a thing
+  // reaching `reach` round x, y gets into, so that the picture tiles
+  const tiled = (x, y, reach, draw) => {
+    for (const ox of [-size, 0, size]) {
+      if (x + ox < -reach || x + ox > size + reach) continue;
+      for (const oy of [-size, 0, size]) if (y + oy >= -reach && y + oy <= size + reach) draw(ox, oy);
+    }
+  };
+  // A gently bent line, its middle at x, y, `length` long along `turn` (0: up the picture), drawn in short pieces:
+  // ink(t) gives the stroke of the piece at t (0 at one end, 1 at the other).
+  const bent = (x, y, length, turn, pieces, width, ink) => {
+    const bend = (rnd() - 0.5) * 0.3;
+    const dx = Math.sin(turn) * length / 2, dy = Math.cos(turn) * length / 2;
+    const point = t => [x + (2 * t - 1) * dx - 4 * t * (1 - t) * bend * dy, y + (2 * t - 1) * dy + 4 * t * (1 - t) * bend * dx];
+    const inks = [];
+    for (let k = 0; k < pieces; k++) inks.push(ink((k + 0.5) / pieces));
+    g.lineWidth = width;
+    tiled(x, y, length / 2 + width, (ox, oy) => {
+      for (let k = 0; k < pieces; k++) {
+        const [x0, y0] = point(k / pieces), [x1, y1] = point((k + 1) / pieces);
+        g.strokeStyle = inks[k];
+        g.beginPath();
+        g.moveTo(x0 + ox, y0 + oy);
+        g.lineTo(x1 + ox, y1 + oy);
+        g.stroke();
+      }
+    });
+  };
+  // full in a line's middle, gone at its ends
+  const taper = t => Math.sin(Math.PI * t) ** 0.6;
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 14; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 18 + 30 * rnd(), a = 0.1 + 0.2 * rnd();
+    tiled(x, y, r, (ox, oy) => {
+      const cloud = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      cloud.addColorStop(0, `rgba(0,0,255,${a.toFixed(2)})`);
+      cloud.addColorStop(1, 'rgba(0,0,255,0)');
+      g.fillStyle = cloud;
+      g.fillRect(x + ox - r, y + oy - r, 2 * r, 2 * r);
+    });
+  }
+  for (let i = 0; i < 320; i++) {
+    const deep = 0.05 + 0.16 * rnd(), x = rnd() * size, y = rnd() * size, length = 8 + 40 * rnd();
+    const turn = rnd() < 0.75 ? (rnd() - 0.5) * 1.1 : rnd() * Math.PI;
+    bent(x, y, length, turn, 4, 0.8 + 1.6 * rnd(), t => `rgba(0,0,255,${(deep * taper(t)).toFixed(3)})`);
+  }
+  g.globalCompositeOperation = 'multiply';
+  // the hairlines: one somewhere in each sixth of the picture, so that no two start together
+  for (let i = 0; i < 6; i++) {
+    const x = (i % 3 + 0.2 + 0.6 * rnd()) * size / 3, y = (Math.floor(i / 3) + 0.2 + 0.6 * rnd()) * size / 2;
+    const deep = 0.25 + 0.3 * rnd(), length = 26 + 60 * rnd(), turn = rnd() < 0.6 ? (rnd() - 0.5) * 1.4 : rnd() * Math.PI;
+    const ink = t => `rgba(0,255,255,${(deep * taper(t) * (0.55 + 0.45 * rnd())).toFixed(3)})`;
+    bent(x, y, length, turn, 14, 0.7 + 0.4 * rnd(), ink);
+  }
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;

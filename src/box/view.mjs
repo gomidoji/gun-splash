@@ -7,8 +7,9 @@
 // module and shows what went wrong where it cannot.
 import * as THREE from '../vendor/three/three.module.js';
 import { BOX, BOX_TEXTURES, WALL, buildBox } from './model.mjs';
-import { CART, CASE, MANUAL, CART_TEXTURES, buildCart, buildManual, buildSlot } from './cart.mjs';
-import { buildStudio } from './stage.mjs';
+import { CART, MANUAL, CART_TEXTURES, buildCart, buildManual, buildSlot } from './cart.mjs';
+import { CASE, buildTray } from './tray.mjs';
+import { buildStudio, lightCase } from './stage.mjs';
 import { HOME, Turntable, pose } from './controls.mjs';
 import { Timeline, ease } from './timeline.mjs';
 import { setSound, sfx, soundOn, stopSounds, wake } from './sound.mjs';
@@ -107,9 +108,9 @@ for (const L of [STACK, SIDE]) {
 const RAISE = 0.1, SLANT = Math.hypot(1, RAISE);
 
 // the studio's lights (stage.mjs), as they are; the key is lower while the case is out (see the layouts), the others
-// go down for the launch, so the cartridge goes into the dark
+// go down for the launch, so the cartridge goes into the dark (caseLamp: the share of the case's own lamp that is left)
 const LIGHT = { key: 1100, fill: 1.1, sky: 0.7, env: 0.5 };
-const LIGHT_DIM = { fill: 0.3, sky: 0.2, env: 0.2 };
+const LIGHT_DIM = { fill: 0.3, sky: 0.2, env: 0.2, caseLamp: 0.3 };
 // the camera's jolt as the cartridge seats: its target's height, over the jolt's time
 const SHAKE = [-0.05, 0.03, -0.012, 0];
 
@@ -185,7 +186,7 @@ export async function start({ fail }) {
 
   // ---- the scene
   const scene = new THREE.Scene();
-  const { key, fill, sky, pool } = buildStudio(renderer, scene);
+  const studio = buildStudio(renderer, scene), { key, fill, sky, pool } = studio;
   // holder floats (a slow bob until the box is first touched) and moves aside when the box opens wide; the box turns
   const holder = new THREE.Group();
   const { group: box, faces, lid, bend, flap, dust, inside } = buildBox(tex);
@@ -194,7 +195,10 @@ export async function start({ fail }) {
   // the plane the cartridge goes down through at the launch: until then it cuts nothing
   const slotPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e4);
   // cartBody: the one part of the cartridge that casts a shadow
-  const { group: caseGroup, tray, trayGlass, body: cartBody, pick: cartPick } = buildCart(tex, slotPlane);
+  const { group: caseGroup, body: cartBody, pick: cartPick } = buildCart(tex, slotPlane);
+  // the clear tray it lies in (it fades out when the cartridge leaves it at the launch)
+  const { tray, trayGlass } = buildTray();
+  caseGroup.add(tray);
   // down in the box the tray reflects little of the studio (the box's walls and lid stand between): its sheen grows as
   // it is drawn out
   const SHINE = trayGlass.envMapIntensity;
@@ -220,7 +224,9 @@ export async function start({ fail }) {
   // the tray's clear plastic fades out when the cartridge leaves it: its materials, and what they were
   const trayMaterials = [];
   tray.traverse(o => { if (o.material) trayMaterials.push([o.material, o.material.opacity]); });
+  let lamp = 1;   // the share of the case's lamp that is on
   const setLights = k => {   // 0: the studio as it is; 1: dimmed for the launch
+    lamp = lerp(1, LIGHT_DIM.caseLamp, k);
     fill.intensity = lerp(LIGHT.fill, LIGHT_DIM.fill, k);
     sky.intensity = lerp(LIGHT.sky, LIGHT_DIM.sky, k);
     scene.environmentIntensity = lerp(LIGHT.env, LIGHT_DIM.env, k);
@@ -294,6 +300,8 @@ export async function start({ fail }) {
     // the key light keeps its place to what is looked at, so what is shown never stands in the edge of the spot
     key.position.set(target.x + 4, target.y + 13, target.z + 12);
     key.target.position.set(target.x, target.y - 1, target.z);
+    // and the case's lamp its place by the case, on as far as the tray is drawn out of the box
+    lightCase(studio, caseGroup.getWorldPosition(casePos), lamp * Math.min(1, slide / RISE));
   }
   // where the camera is now, as a framing (to start a move from)
   function framingNow() {
@@ -703,7 +711,7 @@ export async function start({ fail }) {
   // closed, a slow bob draws the eye until the box is first touched; open, the case floats and sways a little until it
   // is touched; then each settles, so it holds still to be read
   let bob = reduced.matches ? 0 : 1, sway = 0, openedAt = 0, lift = 0, peekAt = 0, peeked = false;
-  let last = performance.now();
+  let last = performance.now(), drawn = false;
   const swayQ = new THREE.Quaternion();
   const settleTo = (v, goal, dt) => {
     if (reduced.matches) return goal;
@@ -772,7 +780,11 @@ export async function start({ fail }) {
 
     if (!draw) return;
     aim();
+    // Shut, the box hides what is in it (and its shadows fall inside it), so that is not drawn: but it is in the first
+    // frame, which makes the programs for all of it (made only when the lid first lifted, they would stall the move).
+    inside.visible = !drawn || lid.rotation.x !== 0;
     renderer.render(scene, camera);
+    drawn = true;
   }
 
   hint.hidden = false;

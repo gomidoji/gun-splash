@@ -1,30 +1,16 @@
-// What is in the box: the cartridge in its clear tray, and the manual. Sizes in the box's units (1 unit = 100 px of
-// the package design); the cartridge is the 2D design (760 x 520 px) at about the size a cartridge has against its
-// box: so wide that it goes in turned on its side, its tray filling the box's width.
+// What is in the box: the cartridge (its clear tray is tray.mjs's), and the manual. Sizes in the box's units (1 unit =
+// 100 px of the package design); the cartridge is the 2D design (760 x 520 px) at about the size a cartridge has
+// against its box: so wide that it goes in turned on its side, its tray filling the box's width.
 import * as THREE from '../vendor/three/three.module.js';
-import { geometry, seeded } from './mesh.mjs';
+import { geometry, seeded, smoothNormals } from './mesh.mjs';
 
 export const CART = { w: 5.7, h: 3.9, d: 0.89 };
 export const MANUAL = { w: 4.4, h: 6.42, d: 0.06 };   // the manual's pages are 340 x 496 px
 
-// The clear tray the cartridge lies in, face up: a sheet of clear plastic pressed into a pocket a hair larger than the
-// cartridge, with a finger scoop at each end of it (to lift the cartridge out by its ends), a wide flat flange round
-// its mouth, and the flange's edge rolled over into a skirt that goes down to the pocket's floor, so that the tray
-// stands on it like a shallow box. In the cartridge's space: its middle at the origin, its face toward +z, proud of
-// the flange.
 const DESIGN = { w: 760, h: 520 };     // the 2D design's frame, in px: the cartridge's body
 const PX = CART.w / DESIGN.w;          // one px of the 2D design, on the cartridge
-const POCKET = { w: CART.w + 0.08, h: CART.h + 0.08, top: 44 * PX + 0.04, bottom: 10 * PX + 0.04 };   // its mouth, its corners' radii
-const FLANGE = { w: 7.2, h: 4.8, r: 0.3 };   // the flange's outer edge, where it rolls over
-const SCOOP = 0.34;                          // the finger scoops' radius at the pocket's mouth
-const RIM_Z = 0.1, FLOOR_Z = -CART.d / 2 - 0.015;
-const DRAFT = 0.02, ROUND_IN = 0.05, ROUND_OUT = 0.04, ROLL = 0.05, SKIRT_OUT = 0.03, FOOT = 0.03;
-// what the page frames and stands in the box: the tray, the cartridge in it (around the cartridge's middle)
-export const CASE = {
-  w: FLANGE.w + 2 * (ROLL + SKIRT_OUT + FOOT),
-  h: FLANGE.h + 2 * (ROLL + SKIRT_OUT + FOOT),
-  d: 2 * Math.max(-FLOOR_Z, CART.d / 2),
-};
+// the round of the cartridge's corners: its top ones (44 px of the design), its bottom ones (10 px)
+export const CORNER = { top: 44 * PX, bottom: 10 * PX };
 
 // the pictures (box/tex/): the front of the cartridge with its label (the 2D design at 2x, transparent outside the
 // outline), the sticker on its back, the manual's cover (page 表1 of manual.html at 2x)
@@ -67,7 +53,7 @@ const CURVE = 12;
 // its top corners round (44 px); the lower part's, from its bottom (small round corners, 10 px, the recess cut up into
 // it) up to top, past the step, under the upper part.
 function upperOutline() {
-  const w = W - BEVEL, h = H - BEVEL, r = 44 * PX - BEVEL, y0 = Y_STEP + BEVEL;
+  const w = W - BEVEL, h = H - BEVEL, r = CORNER.top - BEVEL, y0 = Y_STEP + BEVEL;
   const s = new THREE.Shape();
   s.moveTo(-w, y0);
   s.lineTo(w, y0);
@@ -79,7 +65,7 @@ function upperOutline() {
   return s;
 }
 function lowerOutline(top) {
-  const w = W - BEVEL, h = H - BEVEL, r = Math.max(0.004, 10 * PX - BEVEL);
+  const w = W - BEVEL, h = H - BEVEL, r = Math.max(0.004, CORNER.bottom - BEVEL);
   const [rx0, ry] = at(RECESS_AT.x0, RECESS_AT.top), [rx1] = at(RECESS_AT.x1, 0);
   const s = new THREE.Shape();
   s.moveTo(-w + r, -h);
@@ -97,7 +83,7 @@ function lowerOutline(top) {
 }
 // The whole cartridge's outline, not inset: its sides, where the seam runs round them.
 function wholeOutline() {
-  const rt = 44 * PX, rb = 10 * PX;
+  const rt = CORNER.top, rb = CORNER.bottom;
   const [rx0, ry] = at(RECESS_AT.x0, RECESS_AT.top), [rx1] = at(RECESS_AT.x1, 0);
   const s = new THREE.Shape();
   s.moveTo(-W + rb, -H);
@@ -129,30 +115,7 @@ function shellPart(shape, z0, z1) {
   g.clearGroups();
   g.addGroup(caps.start, caps.count / 2, 0);
   g.addGroup(sides.start, sides.count, 0);
-  return planarUV(smoothNormals(g));
-}
-
-// ExtrudeGeometry shades each of its strips flat: the normals are smoothed across the edges that turn less than the
-// crease, so that the rounded edges shade round and the sharp ones stay sharp.
-function smoothNormals(g, crease = Math.PI / 3) {
-  const pos = g.attributes.position, nor = g.attributes.normal, limit = Math.cos(crease);
-  const flat = [], byPlace = new Map();
-  for (let i = 0; i < pos.count; i++) {
-    flat.push(new THREE.Vector3().fromBufferAttribute(nor, i));
-    const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
-    if (!byPlace.has(k)) byPlace.set(k, []);
-    byPlace.get(k).push(i);
-  }
-  const n = new THREE.Vector3();
-  for (const list of byPlace.values()) {
-    for (const i of list) {
-      n.set(0, 0, 0);
-      for (const j of list) if (flat[i].dot(flat[j]) >= limit) n.add(flat[j]);
-      if (n.lengthSq() > 0) nor.setXYZ(i, ...n.normalize().toArray());
-    }
-  }
-  nor.needsUpdate = true;
-  return g;
+  return wearUV(planarUV(smoothNormals(g)));
 }
 
 // The plastic's finish is laid on in units, from the side each face looks to: where two parts of the shell meet in
@@ -278,6 +241,251 @@ function finishTexture() {
   return t;
 }
 
+// Random numbers between 0 and 1 that change smoothly from place to place (one for each whole-numbered point of
+// space, blended between them), the same on every visit: for what is never quite even.
+function smoothNoise(seed) {
+  const n = 16, values = Float32Array.from({ length: n * n * n }, seeded(seed));
+  const value = (i, j, k) => values[((i & 15) * n + (j & 15)) * n + (k & 15)];
+  const ease = t => t * t * (3 - 2 * t), mix = (a, b, t) => a + (b - a) * t;
+  return (x, y, z) => {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = ease(x - i), v = ease(y - j), w = ease(z - k);
+    return mix(
+      mix(mix(value(i, j, k), value(i + 1, j, k), u), mix(value(i, j + 1, k), value(i + 1, j + 1, k), u), v),
+      mix(mix(value(i, j, k + 1), value(i + 1, j, k + 1), u), mix(value(i, j + 1, k + 1), value(i + 1, j + 1, k + 1), u), v), w);
+  };
+}
+
+// Where the shell was handled its matt finish is rubbed a little smoother, and glossier: nothing that shows as
+// colour, only in the sheen, where light glances off. How much of the plastic's roughness each kind of wear takes
+// away (and all of them together, at most): the raised edges; the end that goes into the machine, polished along the
+// way it goes in by the slot's mouth; and the moulding itself, never quite even. FLATTEN: how much of the finish's
+// fine bump is left where the wear is at its most.
+const WEAR = { edge: 0.5, slot: 0.3, uneven: 0.16, most: 0.62 };
+const FLATTEN = 0.12;
+// The hand's wear is a right hand's, with a little of a left's: no two marks alike, none the mirror of another. The
+// two ends, where the fingers hold the cartridge by the slots and the ribs, and the lower corners: for each end, the
+// grip as [how much it takes, how far in from the end it reaches, its middle's y, half its height] and the corner as
+// [how much, how far from the corner].
+const HELD = {
+  right: { grip: [0.4, 1.2, 0.2, 1.3], corner: [0.3, 1.1] },
+  left: { grip: [0.34, 0.8, 0.8, 0.8], corner: [0.24, 0.6] },
+};
+// Where a thumb or a finger rubbed on the flats, each [x, y, half its length, half its width, its turn, how much it
+// takes, how soft its rim is (near 0: a clean edge; 1: fading all the way from its middle)]. On the face, under the
+// label: the right thumb's pad, wide, and where it bore hardest; a faint band along the label's lower edge; a long
+// narrow rub on the left. On the back (x as on the face: seen from behind, the right hand is on the left): three
+// fingers fanned out, one over the next, and the heel of a left hand, wide and faint, with one fingertip above it.
+const RUBS_FRONT = [
+  [1.9, -0.95, 1.1, 0.5, 0.25, 0.56, 0.85], [2.05, -0.8, 0.6, 0.22, 0.9, 0.3, 0.7],
+  [0.1, -0.78, 1.3, 0.2, 0.03, 0.36, 1], [-1.75, -0.85, 1.1, 0.32, -0.1, 0.56, 0.75],
+];
+const RUBS_BACK = [
+  [1.9, 0.8, 0.55, 0.36, 0.5, 0.4, 0.7], [1.45, 0, 0.7, 0.45, 0.3, 0.5, 0.8], [1.8, -0.95, 0.6, 0.4, 0.1, 0.46, 1],
+  [-1.2, -1.0, 1.2, 0.5, -0.2, 0.36, 1], [-2.05, 0.5, 0.4, 0.5, -0.3, 0.36, 0.8],
+];
+
+// The wear map's two sheets, one above the other. The lower one is the shell unfolded round its front: a point's x
+// and y, spread out by how far behind the lower part's face it lies, so that the sides fold out round the face and
+// the sheet has no edge anywhere but at the back's rim. The upper one is the back, flat. (Sizes in units; m: the
+// margin round each.) What the map holds is worked out from where a point is on the cartridge, so the wear runs on
+// across the back's rim too.
+const UNFOLD = { z0: CART.d / 2 - STEP, far: 1 + (CART.d - STEP) / W, m: 0.08 };
+const SHEET = { w: 2 * W * UNFOLD.far + 2 * UNFOLD.m, h: 2 * H * UNFOLD.far + 2 * H + 3 * UNFOLD.m, back: 2 * H * UNFOLD.far + 2 * UNFOLD.m };
+
+// the length of a step of a across and b up (Math.hypot is several times slower, and the wear map asks this for
+// every one of its points)
+const span = (a, b) => Math.sqrt(a * a + b * b);
+// how far a point lies outside the cartridge's outline (inside it: negative), its corners round (CORNER)
+function outside(x, y) {
+  const r = y > 0 ? CORNER.top : CORNER.bottom, qx = Math.abs(x) - W + r, qy = Math.abs(y) - H + r;
+  return Math.min(Math.max(qx, qy), 0) + span(Math.max(qx, 0), Math.max(qy, 0)) - r;
+}
+
+// Gives a geometry of the shell its place on the wear map (uv1), from where its points lie on the cartridge. The
+// back's flat (the triangles that lie wholly in it) is on the upper sheet, all the rest on the lower one.
+function wearUV(g) {
+  const pos = g.attributes.position, back = -CART.d / 2, uv = new Float32Array(pos.count * 2);
+  const flat = new Uint8Array(pos.count).fill(1);
+  const corner = i => (g.index ? g.index.getX(i) : i), corners = g.index ? g.index.count : pos.count;
+  for (let i = 0; i < corners; i += 3) {
+    const tri = [corner(i), corner(i + 1), corner(i + 2)];
+    if (tri.some(c => pos.getZ(c) > back + 1e-5)) for (const c of tri) flat[c] = 0;
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), s = flat[i] ? 1 : 1 + Math.max(0, UNFOLD.z0 - pos.getZ(i)) / W;
+    uv[2 * i] = (x * s + SHEET.w / 2) / SHEET.w;
+    uv[2 * i + 1] = (flat[i] ? y + H + SHEET.back : y * s + H * UNFOLD.far + UNFOLD.m) / SHEET.h;
+  }
+  g.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+// The wear map: how much of its roughness the plastic has kept at each point of the shell (it multiplies the
+// plastic's roughness: three.js reads a roughness map's green).
+function wearTexture() {
+  const N = 256, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N), data = img.data, noise = smoothNoise(23);
+  const front = CART.d / 2, back = -front;
+  const fade = (d, from, to) => 1 - THREE.MathUtils.smoothstep(d, from, to);
+  // each rub as [x, y, what turns a step from its middle into how far out toward its rim that is (along it, then
+  // across), how much it takes, where its rim's fade begins, a number of its own]
+  const turned = rubs => rubs.map(([x, y, a, b, turn, takes, soft], i) => [x, y, Math.cos(turn) / a, Math.sin(turn) / a, Math.cos(turn) / b, Math.sin(turn) / b, takes, 1 - soft, 3.7 * i + x]);
+  const onFront = turned(RUBS_FRONT), onBack = turned(RUBS_BACK), onSides = [];
+  // how much of its roughness the plastic has lost at a point of the shell, with the rubs of the side it is on
+  const wearAt = (x, y, z, rubs) => {
+    const uneven = noise(x * 0.9 + 7, y * 0.9 + 3, z * 0.9 + 5);
+    // the raised edges: round the front (the upper part's, and the lower part's a step behind it), round the back,
+    // and along the step
+    const inset = Math.abs(outside(x, y));
+    let edge = Math.min(span(inset, (y >= Y_STEP ? front : UNFOLD.z0) - z), span(inset, z - back));
+    if (z > UNFOLD.z0) edge = Math.min(edge, y - Y_STEP);
+    // a hand's marks have no clean outline, and nothing that was rubbed is even
+    const patchy = noise(x * 2.6, y * 2.6 + 9, z * 2.6), ragged = 0.7 + 0.4 * patchy + 0.2 * noise(x * 7 + 2, y * 7, z * 7 + 4);
+    const hand = x > 0 ? HELD.right : HELD.left, end = W - Math.abs(x);
+    const held = hand.grip[0] * fade(span(end / hand.grip[1], (y - hand.grip[2]) / hand.grip[3]) * ragged, 0.3, 1)
+      + hand.corner[0] * fade(span(end, y + H) * ragged, 0.1, hand.corner[1]);
+    let worn = WEAR.uneven * uneven + WEAR.edge * fade(edge, 0.05, 0.16) * (0.3 + 0.7 * uneven + 1.4 * held) + held * (0.7 + 0.3 * patchy);
+    // the end that goes into the machine: more toward its edge, in streaks the way it goes in
+    if (y < Y_STEP) worn += WEAR.slot * fade(y + H, 0.1, Y_STEP + H + 0.1) * (0.4 + 0.6 * noise(x * 5 + 1, y * 0.5, z + 8));
+    for (const r of rubs) {
+      // across the rub and along it, in halves of its width and its length; it is burnished in streaks the way the
+      // finger went, each rub's its own (r[8])
+      const dx = x - r[0], dy = y - r[1], along = dx * r[2] + dy * r[3], across = dy * r[4] - dx * r[5];
+      const rub = fade(span(along, across) * ragged, r[7], 1);
+      if (rub > 0) worn += r[6] * rub * (0.6 + 0.4 * noise(along * 1.2 + r[8], across * 2.8, r[8]));
+    }
+    return Math.min(WEAR.most, worn);
+  };
+  for (let row = 0; row < N; row++) {
+    const t = (1 - (row + 0.5) / N) * SHEET.h;
+    for (let col = 0; col < N; col++) {
+      // where this point of the map is on the cartridge: on the back; or on the face (inside the outline) or as far
+      // behind it as the outline has spread to here (found for a plain box, then brought in round the corners)
+      const u = (col + 0.5) / N * SHEET.w - SHEET.w / 2;
+      let x = u, y = t - SHEET.back - H, z = back, rubs = onBack;
+      if (t < SHEET.back - UNFOLD.m / 2) {
+        const v = t - H * UNFOLD.far - UNFOLD.m;
+        let s = Math.max(1, Math.abs(u) / W, Math.abs(v) / H);
+        for (let i = 0; i < 3 && s > 1; i++) s += outside(u / s, v / s) * s * s / span(u, v);
+        s = Math.min(s, UNFOLD.far);
+        x = u / s;
+        y = v / s;
+        z = s > 1 ? UNFOLD.z0 - W * (s - 1) : y >= Y_STEP ? front : UNFOLD.z0;
+        rubs = s > 1 ? onSides : onFront;
+      }
+      const i = (row * N + col) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255 * (1 - wearAt(x, y, z, rubs));
+      data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.channel = 1;
+  return t;
+}
+
+// The shell's plastic where hands have been. Moulded, it is a little rougher (MOULDED) than where no hand reaches
+// (UNTOUCHED: the floors of its deep wells), and the wear map takes some of that away everywhere; where it is worn
+// most, its fine bump is flatter too (FLATTEN). It glints: it sees the case's own small lamp (stage.mjs,
+// lightCase()), which the page leaves with the scene (scene.userData.caseLamp). That is not a light of the scene:
+// the shell's plastic alone sees it, and only as a sheen (what its worn places glance back), so it lights nothing
+// else (the label, the clear tray, the box, the manual) and lifts the shell itself no more than that. Each frame it
+// is placed in the camera's space, as three.js places a spot light. Returns the options of a material of it, the same
+// for all of them (one wear map, one program).
+const MOULDED = 0.66, UNTOUCHED = 0.62;
+function wornPlastic() {
+  const glint = { at: { value: new THREE.Vector3() }, way: { value: new THREE.Vector3() }, color: { value: new THREE.Color() }, cone: { value: new THREE.Vector2() }, reach: { value: 1 } };
+  return {
+    roughness: MOULDED,
+    roughnessMap: wearTexture(),
+    onBeforeCompile: shader => {
+      Object.assign(shader.uniforms, { glintAt: glint.at, glintWay: glint.way, glintColor: glint.color, glintCone: glint.cone, glintReach: glint.reach });
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform vec3 glintAt, glintWay, glintColor;
+uniform vec2 glintCone;
+uniform float glintReach;`)
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(
+          'dHdxy_fwd()', `dHdxy_fwd() * mix( ${FLATTEN.toFixed(3)}, 1.0, smoothstep( ${(1 - WEAR.most).toFixed(3)}, 1.0, texelRoughness.g ) )`))
+        .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+{
+  vec3 toGlint = glintAt - geometryPosition;
+  float glintFar = length( toGlint );
+  vec3 glintDir = toGlint / glintFar;
+  float glintShare = getSpotAttenuation( glintCone.x, glintCone.y, dot( glintDir, glintWay ) ) * getDistanceAttenuation( glintFar, glintReach, 2.0 );
+  reflectedLight.directSpecular += saturate( dot( geometryNormal, glintDir ) ) * glintShare * glintColor * BRDF_GGX( glintDir, geometryViewDir, geometryNormal, material );
+}`);
+    },
+    onBeforeRender: (renderer, scene, camera) => {
+      const lamp = scene.userData.caseLamp;
+      if (!lamp) return void glint.color.value.setRGB(0, 0, 0);
+      glint.at.value.copy(lamp.position).applyMatrix4(camera.matrixWorldInverse);
+      glint.way.value.copy(lamp.position).sub(lamp.target).transformDirection(camera.matrixWorldInverse);
+      glint.color.value.copy(lamp.color).multiplyScalar(lamp.intensity);
+      glint.cone.value.set(Math.cos(lamp.angle), 1);
+      glint.reach.value = lamp.distance;
+    },
+  };
+}
+
+// The label's laminate: glossy, but for a few hairlines and a duller patch or two where it was rubbed, which show only
+// in what it reflects. It lies across the label alone (the picture lies across the whole face). What the map holds
+// multiplies the clear coat's roughness (three.js reads its green): LAMINATE.dull where it is at its dullest,
+// LAMINATE.gloss everywhere else.
+const LAMINATE = { gloss: 0.2, dull: 0.45 };
+function laminateTexture(anisotropy) {
+  const w = 512, h = 256, c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d'), rnd = seeded(31), base = Math.round(255 * LAMINATE.gloss / LAMINATE.dull);
+  g.fillStyle = `rgb(${base},${base},${base})`;
+  g.fillRect(0, 0, w, h);
+  // the patches: soft ovals, each [x, y, radius, how flat, how dull]; the last two at the label's lower corners, where
+  // a thumb comes onto it
+  for (const [x, y, r, flat, dull] of [[350, 170, 90, 0.7, 0.45], [120, 80, 60, 1.3, 0.3], [440, 234, 90, 0.6, 0.32], [58, 240, 70, 0.5, 0.28]]) {
+    g.save();
+    g.translate(x, y);
+    g.scale(1, flat);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, r);
+    for (const [stop, part] of [[0, 1], [0.3, 0.85], [0.6, 0.4], [0.85, 0.08], [1, 0]]) grad.addColorStop(stop, `rgba(255,255,255,${dull * part})`);
+    g.fillStyle = grad;
+    g.fillRect(-r, -r, 2 * r, 2 * r);
+    g.restore();
+  }
+  // A hairline: thin, a little bent, its middle at x, y; half its length is dx across and dy down, and its middle is
+  // bent aside by `bend` of that. One stroke, so that it is unbroken, fading out toward its ends and never quite
+  // even along its length.
+  const hairline = (x, y, dx, dy, bend, deep) => {
+    const along = g.createLinearGradient(x - dx, y - dy, x + dx, y + dy), wave = 6 * rnd();
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      along.addColorStop(t, `rgba(255,255,255,${deep * Math.sin(Math.PI * t) ** 0.6 * (0.8 + 0.2 * Math.sin(wave + 9 * t))})`);
+    }
+    g.strokeStyle = along;
+    g.lineWidth = 1.1 + 0.7 * rnd();
+    g.beginPath();
+    g.moveTo(x - dx, y - dy);
+    g.quadraticCurveTo(x - 2 * bend * dy, y + 2 * bend * dx, x + dx, y + dy);
+    g.stroke();
+  };
+  // three in from the label's lower corners, where a thumb comes onto it (two on the right, one on the left); the
+  // rest wherever they fell, most of them the way the cartridge goes in and out
+  for (const [x, y, dx, dy, bend] of [[452, 188, 52, 38, 0.22], [428, 196, 10, 58, -0.15], [66, 214, 56, 26, -0.2]]) hairline(x, y, dx, dy, bend, 0.9);
+  for (let i = 0; i < 10; i++) {
+    const x = rnd() * w, y = rnd() * h, turn = (i % 3 ? Math.PI / 2 : 0) + (rnd() - 0.5) * 0.9, half = 30 + rnd() * 80;
+    hairline(x, y, Math.cos(turn) * half, Math.sin(turn) * half, (rnd() - 0.5) * 0.4, 0.6 + 0.4 * rnd());
+  }
+  const t = new THREE.CanvasTexture(c);
+  // the label is seen from the side as often as from in front: the lines must not blur away there
+  t.anisotropy = anisotropy;
+  // the label's well, less the 8 px the label stands in from its edges
+  const [l, top, r, b] = LABEL_WELL, across = DESIGN.w / (r - l - 16), up = DESIGN.h / (b - top - 16);
+  t.repeat.set(across, up);
+  t.offset.set(-(l + 8) / DESIGN.w * across, -(DESIGN.h - b + 8) / DESIGN.h * up);
+  return t;
+}
+
 // The board's edge: green, its contacts in a row of gold fingers along its bottom.
 function boardTexture() {
   const c = document.createElement('canvas');
@@ -297,97 +505,11 @@ function boardTexture() {
   return t;
 }
 
-// A rounded rectangle across z at depth z: its half width and half height, its top corners' radius and its bottom
-// ones', and the finger scoops' radius at the middle of its left and right sides (0: none, the points all at one
-// place). TRAY_K + 1 points round each corner and SCOOP_K + 1 down each scoop, so that any two rings match point for
-// point. TRAY_K must be even: trayGeometry also takes each of its rounds in TRAY_K steps, and draws the line where a
-// round catches the light along its middle ring (TRAY_K / 2).
-const TRAY_K = 6, SCOOP_K = 8;
-function ring(hw, hh, rt, rb, z, scoop = 0) {
-  const pts = [];
-  const corner = (cx, cy, r, from) => {
-    for (let i = 0; i <= TRAY_K; i++) {
-      const f = from + Math.PI / 2 * i / TRAY_K;
-      pts.push(new THREE.Vector3(cx + r * Math.cos(f), cy + r * Math.sin(f), z));
-    }
-  };
-  // a scoop: a half round out of the side, from above its middle to below it (side -1, the left) or the other way
-  const bulge = side => {
-    for (let i = 0; i <= SCOOP_K; i++) {
-      const f = Math.PI / 2 - Math.PI * i / SCOOP_K;
-      pts.push(new THREE.Vector3(side * (hw + scoop * Math.cos(f)), -side * scoop * Math.sin(f), z));
-    }
-  };
-  corner(hw - rt, hh - rt, rt, 0);
-  corner(-hw + rt, hh - rt, rt, Math.PI / 2);
-  bulge(-1);
-  corner(-hw + rb, -hh + rb, rb, Math.PI);
-  corner(hw - rb, -hh + rb, rb, Math.PI * 1.5);
-  bulge(1);
-  return pts;
-}
-
-// The tray's sheet, as rings from the middle of its floor out over the flange and down the skirt to its foot, the
-// floor filled in. Returns the surface, and the lines where its bends catch the light (the floor's edge, the pocket's
-// mouth, the flange's roll, the foot).
-function trayGeometry() {
-  const pw = POCKET.w / 2, ph = POCKET.h / 2;
-  const rings = [], quarter = i => Math.PI / 2 * i / TRAY_K;
-  // the scoops slope up from the floor to their full size at the mouth
-  const scoopAt = z => SCOOP * THREE.MathUtils.clamp((z - FLOOR_Z) / (RIM_Z - FLOOR_Z), 0, 1);
-  // the floor's edge, round up into the wall
-  for (let i = 0; i <= TRAY_K; i++) {
-    const inset = DRAFT + ROUND_IN * (1 - Math.sin(quarter(i))), z = FLOOR_Z + ROUND_IN * (1 - Math.cos(quarter(i)));
-    rings.push(ring(pw - inset, ph - inset, POCKET.top - inset, POCKET.bottom - inset, z, scoopAt(z)));
-  }
-  // up the wall to the mouth (the step from the last ring to the next), round onto the flange
-  for (let i = 0; i <= TRAY_K; i++) {
-    const o = ROUND_OUT * (1 - Math.cos(quarter(i))), z = RIM_Z - ROUND_OUT + ROUND_OUT * Math.sin(quarter(i));
-    rings.push(ring(pw + o, ph + o, POCKET.top + o, POCKET.bottom + o, z, scoopAt(z)));
-  }
-  // across the flange to its edge, round over and down the skirt, out a little at its foot
-  const ew = FLANGE.w / 2, eh = FLANGE.h / 2, er = FLANGE.r;
-  for (let i = 0; i <= TRAY_K; i++) {
-    const o = ROLL * Math.sin(quarter(i));
-    rings.push(ring(ew + o, eh + o, er + o, er + o, RIM_Z - ROLL * (1 - Math.cos(quarter(i)))));
-  }
-  const skirt = ROLL + SKIRT_OUT;
-  rings.push(ring(ew + skirt, eh + skirt, er + skirt, er + skirt, FLOOR_Z + 0.04));
-  rings.push(ring(ew + skirt + FOOT, eh + skirt + FOOT, er + skirt + FOOT, er + skirt + FOOT, FLOOR_Z));
-
-  const n = rings[0].length, position = [0, 0, FLOOR_Z], index = [];
-  for (const r of rings) for (const p of r) position.push(p.x, p.y, p.z);
-  // the floor: a fan from its middle; then each ring to the next, the same way round
-  for (let i = 0; i < n; i++) index.push(0, 1 + i, 1 + (i + 1) % n);
-  for (let j = 0; j < rings.length - 1; j++) {
-    for (let i = 0; i < n; i++) {
-      const a = 1 + j * n + i, b = 1 + j * n + (i + 1) % n, c = a + n, d = b + n;
-      index.push(b, a, c, b, c, d);
-    }
-  }
-  const surface = new THREE.BufferGeometry();
-  surface.setIndex(index);
-  surface.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  surface.computeVertexNormals();
-
-  const line = [];
-  for (const r of [rings[TRAY_K / 2], rings[TRAY_K + 1 + TRAY_K / 2], rings[2 * TRAY_K + 2 + TRAY_K / 2], rings.at(-1)]) {
-    r.forEach((p, i) => {
-      const q = r[(i + 1) % n];
-      if (p.distanceTo(q) > 1e-6) line.push(p.x, p.y, p.z, q.x, q.y, q.z);
-    });
-  }
-  const lines = new THREE.BufferGeometry();
-  lines.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
-  return { surface, lines };
-}
-
 // tex: the THREE.Texture of each CART_TEXTURES key; slot: a THREE.Plane that cuts off what is below it (the launch
 // moves it; until then it cuts nothing), given to the cartridge's materials now, so that moving it later costs
-// nothing. Returns { group, tray, trayGlass, body, pick }: the group is the tray with the cartridge in it (its origin
-// at the cartridge's middle); tray the clear tray alone (a group, without the cartridge); trayGlass its sheet's
-// material; body the upper part of the cartridge's shell, the one part of the cartridge that casts a shadow; pick the
-// meshes a tap can hit (body the first of them).
+// nothing. Returns { group, body, pick }: the group holds the cartridge (its origin at the cartridge's middle; the page
+// puts its clear tray, tray.mjs, in it too); body the upper part of the cartridge's shell, the one part of the
+// cartridge that casts a shadow; pick the meshes a tap can hit (body the first of them).
 export function buildCart(tex, slot) {
   const cut = { clippingPlanes: [slot], clipShadows: true };
   const group = new THREE.Group();
@@ -409,14 +531,19 @@ export function buildCart(tex, slot) {
   // sides of the wells darker still, as the light reaches less far in. The label is printed paper, glossier.
   const finish = finishTexture();
   finish.repeat.set(4, 4);
-  const plastic = new THREE.MeshStandardMaterial({ color: PLASTIC, roughness: 0.62, metalness: 0, bumpMap: finish, bumpScale: 0.35, ...cut });
+  // the shell where hands have been (its face and its sides; not the floors of its deep wells)
+  const worn = wornPlastic();
+  const plastic = new THREE.MeshStandardMaterial({ color: PLASTIC, metalness: 0, bumpMap: finish, bumpScale: 0.35, ...worn, ...cut });
   const face = mouldedFace(tex.cartFront.image);
   face.map.anisotropy = tex.cartFront.anisotropy;
-  const shade = color => new THREE.MeshStandardMaterial({ map: face.map, color, roughness: 0.62, metalness: 0, bumpMap: face.bump, bumpScale: 0.6, ...cut });
-  const faceMaterial = shade(TINT), deepMaterial = shade(0xb4b0a8);
+  const shade = (color, wear) => new THREE.MeshStandardMaterial({
+    map: face.map, color, roughness: UNTOUCHED, metalness: 0, bumpMap: face.bump, bumpScale: 0.6, ...wear, ...cut,
+  });
+  const faceMaterial = shade(TINT, worn), deepMaterial = shade(0xb4b0a8);
   const wellMaterial = new THREE.MeshStandardMaterial({ map: face.map, color: 0x8e8a84, roughness: 0.75, metalness: 0, ...cut });
   const labelMaterial = new THREE.MeshPhysicalMaterial({
-    map: tex.cartFront, roughness: 0.32, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, ...cut,
+    map: tex.cartFront, roughness: 0.32, metalness: 0, clearcoat: 0.6,
+    clearcoatRoughness: LAMINATE.dull, clearcoatRoughnessMap: laminateTexture(tex.cartFront.anisotropy), ...cut,
   });
   const paper = new THREE.MeshStandardMaterial({ color: 0xf0ece2, roughness: 0.85, metalness: 0, ...cut });
   const screwMaterial = new THREE.MeshStandardMaterial({ color: 0x8c9096, roughness: 0.35, metalness: 0.7, ...cut });
@@ -433,7 +560,7 @@ export function buildCart(tex, slot) {
   // face, deeper than its deepest well, the picture again: a face's long thin triangles round the wells can leave a
   // pixel open here and there along their edges, and through it the shell is hollow.
   const faceOf = (shape, wells, z) => {
-    const plate = mapToOutline(new THREE.ShapeGeometry(shape(), CURVE));
+    const plate = wearUV(mapToOutline(new THREE.ShapeGeometry(shape(), CURVE)));
     plate.translate(0, 0, z - 0.05);
     add(plate, faceMaterial);
     // each well's outline, and its points, cut as the face cuts the hole (CURVE), so that the well's sides and floor
@@ -446,12 +573,12 @@ export function buildCart(tex, slot) {
     for (const { path } of sunk) s.holes.push(path);
     const g = mapToOutline(new THREE.ShapeGeometry(s, CURVE));
     g.translate(0, 0, z);
-    pick.push(add(g, faceMaterial));
+    pick.push(add(wearUV(g), faceMaterial));
     for (const { box, depth, deep, screw, points } of sunk) {
       add(wellSides(points, z, depth), wellMaterial);
       const floor = mapToOutline(new THREE.ShapeGeometry(new THREE.Shape(points), CURVE));
       floor.translate(0, 0, z - depth);
-      pick.push(add(floor, deep ? deepMaterial : faceMaterial));
+      pick.push(add(deep ? floor : wearUV(floor), deep ? deepMaterial : faceMaterial));
       if (screw) {
         // a round head in the well, a cross in it
         const [cx, cy] = at((box[0] + box[2]) / 2, (box[1] + box[3]) / 2);
@@ -481,8 +608,9 @@ export function buildCart(tex, slot) {
   // Grip ribs on the shell's two ends, by the slots on its face, where the fingers hold it.
   for (const side of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
-      const rib = add(new THREE.BoxGeometry(0.014, 0.022, CART.d - 2 * BEVEL - 0.06), plastic);
-      rib.position.set(side * (W + 0.005), at(0, 146 + 16 * i)[1], 0);
+      const rib = new THREE.BoxGeometry(0.014, 0.022, CART.d - 2 * BEVEL - 0.06);
+      rib.translate(side * (W + 0.005), at(0, 146 + 16 * i)[1], 0);
+      add(wearUV(rib), plastic);
     }
   }
 
@@ -496,7 +624,7 @@ export function buildCart(tex, slot) {
   const block = (x0, x1, y0, y1) => {
     const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, recessFront - back);
     g.translate((x0 + x1) / 2, (y0 + y1) / 2, (recessFront + back) / 2);
-    return add(mapToOutline(g), faceMaterial);
+    return add(wearUV(mapToOutline(g)), faceMaterial);
   };
   const over = 0.03;
   pick.push(block(rx0 - over, rx1 + over, sTop - 0.001, rTop + over), block(rx0 - over, sx0, bottom, sTop), block(sx1, rx1 + over, bottom, sTop));
@@ -511,11 +639,12 @@ export function buildCart(tex, slot) {
     const g = new THREE.ExtrudeGeometry(profile, { depth: sx1 - sx0, bevelEnabled: false });
     g.rotateY(-Math.PI / 2);   // the profile's x to z; its extrusion runs toward -x
     g.translate(sx1, 0, 0);
-    pick.push(add(mapToOutline(g), faceMaterial));
+    pick.push(add(wearUV(mapToOutline(g)), faceMaterial));
   }
   const sw = sx1 - sx0, mid = (sx0 + sx1) / 2;
-  const behind = add(new THREE.BoxGeometry(sw, sTop - bottom, LIP_T), plastic);
-  behind.position.set(mid, (sTop + bottom) / 2, back + LIP_T / 2);
+  const behind = new THREE.BoxGeometry(sw, sTop - bottom, LIP_T);
+  behind.translate(mid, (sTop + bottom) / 2, back + LIP_T / 2);
+  add(wearUV(behind), plastic);
   const hollow = recessFront - back - 2 * LIP_T;
   const inner = add(new THREE.BoxGeometry(sw - 0.006, sTop - bottom - 0.004, recessFront - back - LIP_T - 0.002),
     new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9, side: THREE.BackSide, ...cut }));
@@ -557,32 +686,7 @@ export function buildCart(tex, slot) {
   sticker.rotation.y = Math.PI;
   pick.push(sticker);
 
-  // The clear tray: plastic that only adds light. Its colour is black and what it reflects (the studio's soft boxes)
-  // is added to what is behind it, so it darkens nothing and the order it is drawn in does not matter. Its alpha is
-  // how bright it is, so that over the page's own background (the canvas is see-through) it shows as light, not as a
-  // dark pane. Both its sides reflect (a sheet has two). It casts no shadow (a shadow would be a solid block).
-  const { surface, lines } = trayGeometry();
-  const tray = new THREE.Group();
-  tray.name = 'tray';
-  const trayGlass = new THREE.MeshStandardMaterial({
-    color: 0x000000, roughness: 0.06, metalness: 0, envMapIntensity: 3, side: THREE.DoubleSide, transparent: true, depthWrite: false,
-    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-  });
-  trayGlass.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <premultiplied_alpha_fragment>',
-      'gl_FragColor.rgb *= opacity;\ngl_FragColor.a = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));');
-  };
-  const glass = new THREE.Mesh(surface, trayGlass);
-  glass.renderOrder = 1;
-  const edges = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({
-    color: 0xcfe6ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
-  edges.renderOrder = 2;
-  tray.add(glass, edges);
-  group.add(tray);
-
-  return { group, tray, trayGlass, body: upper, pick };
+  return { group, body: upper, pick };
 }
 
 // The manual: a thin booklet, its cover on the front, paper on its edges, the ink of the cover's bands on its back.

@@ -1,5 +1,6 @@
-// Two small helpers that the box (model.mjs) and the cartridge (cart.mjs) both build with: random numbers that come
-// out the same on every visit, for the noise drawn into their textures, and a geometry from plain arrays.
+// Small helpers that the box (model.mjs), the cartridge (cart.mjs) and its tray (tray.mjs) build with: random numbers
+// that come out the same on every visit, for the noise drawn into their textures, a geometry from plain arrays, and
+// normals smoothed across the gentler edges.
 import * as THREE from '../vendor/three/three.module.js';
 
 // Random numbers between 0 and 1, the same run of them for the same seed every time (Park and Miller's generator), so
@@ -17,5 +18,28 @@ export function geometry(position, normal, uv, index) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+// ExtrudeGeometry shades each of its strips flat: the normals are smoothed across the edges that turn less than the
+// crease, so that the rounded edges shade round and the sharp ones stay sharp.
+export function smoothNormals(g, crease = Math.PI / 3) {
+  const pos = g.attributes.position, nor = g.attributes.normal, limit = Math.cos(crease);
+  const flat = [], byPlace = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    flat.push(new THREE.Vector3().fromBufferAttribute(nor, i));
+    const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+    if (!byPlace.has(k)) byPlace.set(k, []);
+    byPlace.get(k).push(i);
+  }
+  const n = new THREE.Vector3();
+  for (const list of byPlace.values()) {
+    for (const i of list) {
+      n.set(0, 0, 0);
+      for (const j of list) if (flat[i].dot(flat[j]) >= limit) n.add(flat[j]);
+      if (n.lengthSq() > 0) nor.setXYZ(i, ...n.normalize().toArray());
+    }
+  }
+  nor.needsUpdate = true;
   return g;
 }
