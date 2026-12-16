@@ -46,6 +46,15 @@ export const DROP_RULES = Object.freeze({ first: 6, every: 12, warn: 3 });
 // and never runs out: what ebbs leaves the match's water and a wave brings new water in, and initialTotalWater follows
 // both (as for the bucket item), so used + discarded + tanks + sources still add up.
 export const TIDE_RULES = Object.freeze({ first: 10, period: 15, surge: 1.5, rise: 1.2, ebb: 8, floor: .06, warn: 3 });
+// Rain (a stage with rain): steps from `at` s (overcast, drizzle, downpour). Each living tank gains `tank`/s and each
+// pool `pool`/s per `per` of its capacity, so big and small pools fill alike. New water: initialTotalWater follows it.
+export const RAIN_RULES = Object.freeze({
+  steps: Object.freeze([{ at: 0, tank: 0, pool: 0 }, { at: 15, tank: 1, pool: 4 }, { at: 60, tank: 2, pool: 20 }].map(Object.freeze)),
+  per: 250, warn: 3,
+});
+// Lightning (in the downpour): every `every` s two marks, at a random living body and its 180° image; `delay` s later
+// each body under one takes `damage`, nobody's kill. Bots step out only in the last `heed` s, so it can still hit.
+export const LIGHTNING_RULES = Object.freeze({ every: 4.5, delay: 3, r: 55, damage: 50, margin: 8, heed: .45, keep: 1 });
 // Sliding doors (a stage with doors: a rect in each doorway): a door is open while a living body is within `reach` of
 // its rect, and for `hold` seconds after the last one has left; else it is shut. A shut door stops every shot and
 // every line of sight or fire, a long barrel's beam too. It never stops a body: it is open before one gets to it.
@@ -226,6 +235,14 @@ export const LAB_STAGES = [
       {x:330,y:160,w:110,h:30},{x:330,y:530,w:110,h:30}]),
     pools:placePools([[190,560,0],[1010,160,Math.PI],[600,262,0],[600,458,Math.PI]], [3.6, .9], true).map((p, i) => i < 2 ? p : {...p, well:4}),
     taps:[[340,590],[860,130],[600,140],[600,580]]},
+  // The first stage's courtyard, nearly dry until the rain (RAIN_RULES) comes; full, the big pools reach into the
+  // zone's rim. A short post on the way to the zone (a long wall there became a hiding place).
+  {id:'rain', name:'どしゃぶりの中庭', level:'じっけん', difficulty:2, rain:true,
+    description:'からからの中庭に、とちゅうからまた雨がふりだす。雨はタンクにも水場にもたまり、のこり30秒はどしゃぶりで、水場が陣地まであふれ、かみなりもおちる。',
+    obstacles:mirrored([{x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80},{x:360,y:340,w:30,h:40}]),
+    pools:placePools([[190,560,0],[1010,160,Math.PI],[600,210,0],[600,510,Math.PI]], [2.6, 2])
+      .map((p, i) => i < 2 ? {...p, start:30} : {...p, rx:150, ry:90, capacity:500, start:50}),
+    taps:[[340,610],[860,110],[400,120],[800,600]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -439,9 +456,14 @@ export class Game {
     // id while it fills, else null; nextAt, nextId: when the next wave comes, and where
     this.tide = this.stage?.tide
       ? { ids: [...this.stage.tide], wave: -1, surging: null, nextAt: TIDE_RULES.first, nextId: this.stage.tide[0] } : null;
+    // The rain (null without): its step and the next, the rain so far, and the lightning's marks and strikes
+    this.rain = this.stage?.rain
+      ? { step: 0, nextAt: RAIN_RULES.steps[1].at, warning: false, inTanks: 0, inPools: 0,
+        marks: [], strikes: [], nextBolt: RAIN_RULES.steps.at(-1).at, bolts: 0 } : null;
     this.seed = seed; this.random = randomGenerator(seed);
     this.state = 'ready'; this.time = 0; this.scores = [0, 0]; this.winner = null; this.reason = ''; this.finaleEndsAt = null;
-    this.puddles = (this.stage?.pools || PUDDLES).map(p => ({ ...p, water: p.capacity === 100 ? 70 : 180 }));
+    // (a pool's `start`: its water at the start)
+    this.puddles = (this.stage?.pools || PUDDLES).map(p => ({ ...p, water: p.start ?? (p.capacity === 100 ? 70 : 180) }));
     this.taps = (this.stage?.taps || [[225, 510], [975, 210], [370, 144], [830, 576]]).map(([x, y], i) => ({
       id: `tap-${this.puddles[i].id}`, puddleId: this.puddles[i].id, x, y, water: CONFIG.tapCapacity, flow: 0,
     }));
@@ -883,6 +905,7 @@ export class Game {
     this.aimAndChooseWeapon(ctx);
     this.shootSand(ctx);
     this.applyProfileLimits(ctx);
+    if (this.rain?.marks.length) this.dodgeLightning(ctx);
     this.dodgeLockedBeam(ctx);
     return { x: ctx.mx, y: ctx.my, aim: ctx.aim, shoot: ctx.shoot };
   }
@@ -1274,6 +1297,45 @@ export class Game {
     ctx.my = my;
     ctx.shoot = shoot;
   }
+  // In a mark's last `heed` s a bot walks out by the shortest clear way; outside, it does not walk in.
+  dodgeLightning(ctx) {
+    const { a, ai, profile } = ctx;
+    if (profile && !profile.dodge) return;
+    const L = LIGHTNING_RULES, marks = this.rain.marks.filter(m => m.strikeAt - this.time <= L.heed + 1e-9);
+    if (!marks.length) return;
+    const clear = L.r + CONFIG.radius + L.margin;
+    const outside = p => marks.every(m => distance(p, m) >= clear);
+    const { mx, my } = ctx, speed = Math.hypot(mx, my), side = a.team ? -1 : 1;
+    const way = speed > 1e-6 ? { x: mx / speed, y: my / speed } : { x: -side, y: 0 };
+    if (!outside(a)) {
+      // in the bot's own frame, rounded, so mirrored bots pick mirrored ways
+      let best = null;
+      for (let k = 0; k < 24; k++) {
+        const dx = side * Math.cos(k * Math.PI / 12), dy = side * Math.sin(k * Math.PI / 12);
+        for (let s = 5; s <= 2 * clear + 10; s += 5) {
+          const p = { x: a.x + dx * s, y: a.y + dy * s };
+          if (!outside(p)) continue;
+          const cost = s - Math.round((dx * way.x + dy * way.y) * 1e6) / 1e6;
+          if ((!best || cost < best.cost) && this.validPosition(p.x, p.y) && this.clearPath(a, p, NAV_PADDING)) best = { dx, dy, cost };
+          break;
+        }
+      }
+      if (!best) return;
+      ctx.mx = best.dx;
+      ctx.my = best.dy;
+      ai.aimTime = 0;   // (no long shot to hold it back)
+      ai.mode = 'evade';
+    } else {
+      // take off the part of its way that leads into a nearby mark
+      for (const m of marks) {
+        const d = distance(a, m), nx = (m.x - a.x) / d, ny = (m.y - a.y) / d, inward = mx * nx + my * ny;
+        if (d < clear + 20 && inward > 0) {
+          ctx.mx -= nx * inward;
+          ctx.my -= ny * inward;
+        }
+      }
+    }
+  }
   // The same visible, locked warning that the player sees can be sidestepped by bots.
   dodgeLockedBeam(ctx) {
     const { a, ai, profile, visible } = ctx;
@@ -1339,9 +1401,11 @@ export class Game {
     this.refillFromPuddles(live, dt);
     if (this.tide) this.moveTide(dt);
     this.wellUp(dt);
+    if (this.rain) this.fallRain(dt);
     this.collectItems(live);
     if (this.relightAt.length) this.relightBlocks();
     if (this.pads.length) this.dropItems();
+    if (this.rain) this.lightning();   // (after the items, so none goes to a body it downs)
     this.advanceBullets(dt);
     // Hits during bullet travel can defeat actors, so ownership is resolved again before scoring.
     this.updateZonePresence();
@@ -1598,12 +1662,16 @@ export class Game {
       this.combatEvents.push({ id: ++this.combatSequence, owner: b.owner, target: target.id, targetName: target.name, x, y, dx, dy, damage, weapon: b.weapon, weak: b.weak, guarded, killed: target.hp === 0 });
       if (this.combatEvents.length > 64) this.combatEvents.shift();
       if (target.hp === 0) {
-        target.alive = false; target.vx = target.vy = 0; target.tapId = null; this.cancelCharge(target);
-        this.discardedWater += target.water; target.water = 0;
+        this.knockOut(target);
         this.actors[b.owner].stats.kills++;
         this.effects.push({ x: target.x, y: target.y, team: target.team, owner: b.owner, seed: b.id, dx, dy, life: .95, kind: 'out' });
       }
     }
+  }
+  // A body at 0 HP goes down; its tank spills.
+  knockOut(a) {
+    a.alive = false; a.vx = a.vy = 0; a.tapId = null; this.cancelCharge(a);
+    this.discardedWater += a.water; a.water = 0;
   }
   // A shot wears a sand block down; at 0 it breaks: it leaves the obstacles (and the routes open), crumbles, drops
   // its item, if it holds one, and notes when it broke (brokenAt).
@@ -1686,12 +1754,56 @@ export class Game {
   wellUp(dt) {
     for (const p of this.puddles) if (p.well) this.pourIn(p, p.well * dt);
   }
-  // New water from outside the match (a wave, a spring) into pool p: `amount`, up to its capacity. initialTotalWater
-  // follows it (as for the bucket item), so used + discarded + tanks + sources still add up.
+  // New water from outside the match (a wave, a spring, the rain) into pool p: `amount`, up to its capacity; returns what
+  // went in. initialTotalWater follows it (as for the bucket item), so used + discarded + tanks + sources still add up.
   pourIn(p, amount) {
     const inflow = Math.min(amount, Math.max(0, p.capacity - p.water));
     p.water += inflow;
     this.initialTotalWater += inflow;
+    return inflow;
+  }
+  // The rain: the current step fills every pool and living tank.
+  fallRain(dt) {
+    const r = this.rain, R = RAIN_RULES, steps = R.steps;
+    while (r.step + 1 < steps.length && this.time > steps[r.step + 1].at + 1e-9) r.step++;
+    r.nextAt = r.step + 1 < steps.length ? steps[r.step + 1].at : null;
+    r.warning = r.nextAt !== null && r.nextAt - this.time <= R.warn + 1e-9;
+    const { tank, pool } = steps[r.step];
+    if (pool) for (const p of this.puddles) r.inPools += this.pourIn(p, pool * p.capacity / R.per * dt);
+    if (tank) for (const a of this.actors) {
+      if (!a.alive) continue;
+      const add = Math.max(0, Math.min(tank * dt, CONFIG.capacity - a.water));
+      a.water += add;
+      r.inTanks += add;
+      this.initialTotalWater += add;
+    }
+  }
+  // Due marks strike, each body once; then the next pair appears when due.
+  lightning() {
+    const r = this.rain, L = LIGHTNING_RULES, struck = new Set();
+    r.strikes = r.strikes.filter(s => this.time - s.at < L.keep - 1e-9);
+    while (r.marks.length && this.time >= r.marks[0].strikeAt - 1e-9) {
+      const m = r.marks.shift(), hit = this.actors.filter(a => a.alive && distance(a, m) < m.r + CONFIG.radius);
+      const s = { id: m.id, x: m.x, y: m.y, r: m.r, at: this.time, hit: hit.map(a => a.id), down: [] };
+      for (const a of hit) {
+        if (struck.has(a)) continue;
+        struck.add(a);
+        a.hp = Math.max(0, a.hp - L.damage);
+        if (a.hp === 0) {
+          this.knockOut(a);
+          s.down.push(a.id);
+        }
+      }
+      r.strikes.push(s);
+    }
+    if (r.step < RAIN_RULES.steps.length - 1 || this.time < r.nextBolt - 1e-9) return;
+    r.nextBolt += L.every;
+    const live = this.actors.filter(a => a.alive);
+    if (!live.length) return;
+    const t = live[Math.floor(this.random() * live.length)];
+    for (const [x, y] of [[t.x, t.y], [CONFIG.width - t.x, CONFIG.height - t.y]]) {
+      r.marks.push({ id: r.bolts++, x, y, r: L.r, at: this.time, strikeAt: this.time + L.delay });
+    }
   }
   // Each pad drops an item when its time comes; the next one is due `every` seconds after that item is taken.
   dropItems() {

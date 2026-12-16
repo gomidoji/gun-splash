@@ -763,14 +763,32 @@
     c.putImageData(im, 0, 0);
     return (greyMaps[st.id] = cv);
   }
-  // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8
-  function drawPreview(c, st, x, y, f) {
+  // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8; on the card,
+  // the rain stage's rain
+  function drawPreview(c, st, x, y, f, card) {
+    const rain = card && st.look === 'rain';
     c.drawImage(GS.mapCanvas(st.id, MAP.s), x, y);
+    if (rain) cardRain(c, x, y, f, false);
     GS.drawBlocks(c, st.blocks, x, y, MAP.s, f, null, { look: st.look });
     GS.drawDoors(c, st.doors, x, y, MAP.s);
     GS.drawPuddles(c, st.id, st.pools.map(p => GS.poolLevel(p.initial, p.capacity)), x, y, MAP.s, f);
     GS.drawPumps(c, st.id, null, x, y, MAP.s, f);
     GS.drawZone(c, x, y, MAP.s, 'neutral', f);
+    if (rain) cardRain(c, x, y, f, true);
+  }
+  // The rain stage's card: the ground shaded (drops false), then streaks (drops true).
+  const CARD_RAIN = { n: 26, shade: 'rgb(196,204,226)' };
+  function cardRain(c, x, y, f, drops) {
+    c.save(); c.beginPath(); c.rect(x, y, MAP.w, MAP.h); c.clip();
+    if (!drops) { c.globalCompositeOperation = 'multiply'; c.fillStyle = CARD_RAIN.shade; c.fillRect(x, y, MAP.w, MAP.h); }
+    else {
+      const s = reduced() ? 0 : F(f / 2), W = MAP.w + 8, H = MAP.h + 8;
+      for (let i = 0; i < CARD_RAIN.n; i++) {
+        const dx = ((((F(hash2(i, 31) * W) - s * 3) % W) + W) % W) - 4, dy = ((F(hash2(i, 37) * H) + s * 6) % H) - 4;
+        GS.line(c, x + dx + 3, y + dy, x + dx, y + dy + 6, 'rain');
+      }
+    }
+    c.restore();
   }
   // TV static (砂嵐) at (x, y) over MAP's size: a grey per pair of dots (a CRT's smear) from hash2 of the pair and
   // the frame, new every 2 frames, so a still always looks the same; a brighter band rolls down every 150f. reveal
@@ -819,7 +837,7 @@
     if (secret) drawStatic(L.bg1, MAP.x, MAP.y, f, 0);
     else {
       if (locked) L.bg1.drawImage(greyMap(st), MAP.x, MAP.y);
-      else drawPreview(L.bg1, st, MAP.x, MAP.y, f);
+      else drawPreview(L.bg1, st, MAP.x, MAP.y, f, true);
       if (unveiling) drawStatic(L.bg1, MAP.x, MAP.y, f, GS.step(unveil, UNVEIL.hold, UNVEIL.fade));
       else if (mosaic > 1) GS.mosaicRegion(L.bg1, MAP.x, MAP.y, MAP.w, MAP.h, mosaic);   // the switch-in (8 -> 1 over 8f)
     }

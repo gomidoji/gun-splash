@@ -10,9 +10,9 @@
  * In this file "live" always means the real match; the mock's field scenes are FIELD_STATES.
  *
  * Coordinates: world / 3 = map px (400x240). Screen = (mx - cam.x, my - cam.y + 32). Field rows y32-190.
- * Layers: bg1 = ground, zone, pumps, sliding doors / bg2 = the sea (a tide), puddles (fx.wave rows 32-190) / obj =
- * a tide's waves, actors, shots, effects, aim, edge marks, tide marks / hud = top band, bottom band, message window,
- * overlays.
+ * Layers: bg1 = ground (wet and dark in the rain), zone, pumps, sliding doors / bg2 = the sea (a tide), puddles, rain
+ * rings (fx.wave rows 32-190) / obj = a tide's waves, rain, lightning marks, actors, shots, effects, bolts, aim, edge
+ * marks, tide marks / hud = top band, bottom band, message window, overlays.
  */
 (function () {
   'use strict';
@@ -31,8 +31,9 @@
   const FIELD_STATES = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate', 'demo'];
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
-  // message priority: finale > own KO > capture change > low HP, a wave coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1 };
+  // message priority: finale > own KO or struck > the sky > the lightning tip > capture change > low HP, a wave
+  // coming > other KO > dry > 15 s left
+  const MPRIO = { start: 9, finale: 8, self: 7, sky: 6.5, bolt: 6.4, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1, rain: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -765,9 +766,129 @@
       SPRING_FLECKS.forEach(([dx, dy], k) => { if (k !== b) GS.px(c, cx + dx, cy + dy, 'white'); });
     }
   }
-  // where a spring reaches into the zone (wetZone), the zone's ring and fill once more over the water: on bg2, only on
-  // its pixels (source-atop), so the water hides neither, and they ripple with it and go through the match end's
-  // mosaic and dim with the rest of the field
+  // The rain, under everything else on obj: streaks that splash, on a 272 x 176 patch tiled so they move with the
+  // ground. RAIN_FALL: px a frame, streak length, fall. Reduced motion: half as many, still.
+  const RAIN_DROPS = [0, 30, 100], RAIN_WARN = [8, 60];
+  const RAIN_FALL = [null, { v: 3, len: 5, d: 30 }, { v: 6, len: 9, d: 42 }];
+  const RAIN_SPLASH = 3;   // a splash's frames
+  function drawRain(c, s, f) {
+    const r = s.rain, red = GS.state.reduced, n = (r.warning ? RAIN_WARN : RAIN_DROPS)[r.step] >> (red ? 1 : 0);
+    const fall = RAIN_FALL[Math.max(1, r.step)], T = Math.ceil(fall.d / fall.v) + RAIN_SPLASH;
+    if (red && r.end !== null) return;
+    for (let i = 0; i < n; i++) {
+      const t = red ? F(GS.hash2(i, 3) * (T - RAIN_SPLASH)) : f + F(GS.hash2(i, 1) * T), lap = F(t / T), u = t - lap * T;
+      if (r.end !== null && f - u > r.end) continue;
+      const x = (((R(GS.hash2(i * 7 + 1, lap) * 272 - s.cam.x) % 272) + 272) % 272) - 8;
+      const y = (((R(GS.hash2(lap, i * 7 + 2) * 176 - s.cam.y) % 176) + 176) % 176) - 8 + FY0;
+      if (u < T - RAIN_SPLASH) {   // falling
+        const h = Math.max(0, fall.d - u * fall.v), hx = x + R(h / 2), hy = y - h;
+        GS.line(c, hx + (fall.len >> 1), hy - fall.len, hx, hy, 'rain');
+      } else {                     // landed
+        const k = u - (T - RAIN_SPLASH);
+        if (k === 0) GS.px(c, x, y, 'rain');
+        else { GS.px(c, x - k, y - k + 1, 'rain'); GS.px(c, x + k, y - k + 1, 'rain'); }
+      }
+    }
+  }
+  // Rings on the pools, RAIN_RINGS per 250 of capacity.
+  const RAIN_RINGS = [0, 1, 3], RING_LAP = 24, RING_GROW = 16;
+  const RAIN_RING = SPRING_RING.filter((_, k) => (k & 1) === 0);   // 8 dots
+  function drawRainRings(c, s, st, ox, oy, f) {
+    const r = s.rain, red = GS.state.reduced;
+    if (!RAIN_RINGS[r.step] || (red && r.end !== null)) return;
+    s.pools.forEach((q, i) => {
+      const p = st.pools[i], fr = q.level > 0 ? Math.sqrt(Math.max(0, q.water / q.capacity)) : 0;
+      if (!fr) return;
+      const pts = GS.RULES.puddleShape(p).points, n = Math.ceil(RAIN_RINGS[r.step] * q.capacity / 250 - 1e-9);
+      for (let j = 0; j < n; j++) {
+        const t = red ? RING_GROW >> 1 : f + F(GS.hash2(i * 16 + j, 5) * RING_LAP), lap = F(t / RING_LAP), u = t - lap * RING_LAP;
+        if (u >= RING_GROW || (r.end !== null && f - u > r.end)) continue;
+        const pt = pts[F(GS.hash2(lap, i * 16 + j) * pts.length)], k = (.2 + .55 * GS.hash2(i * 16 + j, lap + 9)) * fr;
+        const cx = R(ox + (p.x + pt.x * k) * SC), cy = R(oy + (p.y + pt.y * k) * SC), rad = 1 + (u / RING_GROW) * 3;
+        RAIN_RING.forEach(([ux, uy], m) => { if (u < RING_GROW * .6 || (m & 1) === 0) GS.px(c, cx + ux * rad, cy + uy * rad * .6, 'waterHi'); });
+      }
+    });
+  }
+  // The storm's shadow: the ground multiplied darker (RAIN_SKY per step), clearing after the match.
+  const RAIN_SKY = [[255, 255, 255], [210, 216, 232], [174, 183, 212]], SKY_SWELL = 5, SKY_CLEAR = 90;
+  function shadeGround(c, r, endT) {
+    const S = GS.app.rules.RAIN_RULES, [, drizzle, downpour] = S.steps, t = r.time;
+    const [a, b, u] = t < drizzle.at ? [0, 1, t / drizzle.at] : [1, 2, GS.clamp((t - downpour.at) / SKY_SWELL, 0, 1)];
+    const clear = r.end === null ? 0 : GS.clamp((endT || 0) / SKY_CLEAR, 0, 1);
+    const rgb = RAIN_SKY[a].map((v, i) => R(255 - (255 - v - (RAIN_SKY[b][i] - v) * u) * (1 - clear)));
+    if (rgb.every(v => v >= 255)) return;
+    c.globalCompositeOperation = 'multiply'; c.fillStyle = 'rgb(' + rgb.join(',') + ')';
+    c.fillRect(0, FY0, 256, FY1 - FY0 + 1); c.globalCompositeOperation = 'source-over';
+  }
+  // A strike's flash, on GS.state.frame so a hit stop does not hold it. None under reduced motion.
+  const THUNDER_FLASH = [.5, .5, .25, .25];
+  function thunderFlash(r) {
+    if (r.thunder === null || GS.state.reduced) return 0;
+    return THUNDER_FLASH[GS.state.frame - r.thunder] || 0;
+  }
+  // The lightning's marks, under the bodies, blinking faster as the strike nears (MARK_BLINK: [seconds left, frames
+  // on, off]), and the scorches where they fell.
+  const MARK_BLINK = [[1, 10, 10], [2, 16, 10], [Infinity, 30, 12]], SCORCH = 90;
+  const MARK_ICON = ['..##', '.##.', '####', '.##.', '##..'];
+  // every `every`th of n dots in a ring round (cx, cy)
+  function dotRing(c, cx, cy, rad, n, cl, every) {
+    for (let k = 0; k < n; k += every) GS.px(c, R(cx + Math.cos(k * 2 * Math.PI / n) * rad), R(cy + Math.sin(k * 2 * Math.PI / n) * rad), cl);
+  }
+  function drawBoltMarks(c, s, f) {
+    const r = s.rain;
+    for (const b of r.bolts) {
+      const k = f - b.f0;
+      if (k >= SCORCH) continue;
+      const [x, y] = scr(s, b.x, b.y), d = .85 * (1 - k / SCORCH);
+      for (let j = -4; j <= 4; j++) for (let i = -5; i <= 5; i++) {
+        const e = (i * i) / 25 + (j * j) / 16;
+        if (e <= 1 && GS.hash2(b.id * 16 + i + 5, j + 4) < d * (1.2 - e * .6)) GS.px(c, x + i, y + j, 'ink');
+      }
+    }
+    if (r.end !== null) return;
+    for (const m of r.marks) {
+      const [cx, cy] = scr(s, m.x, m.y), left = m.strikeAt - r.time, u = GS.clamp(1 - left / (m.strikeAt - m.at), 0, 1);
+      if (cx < -m.r - 2 || cx > 256 + m.r + 2 || cy < FY0 - m.r - 2 || cy > FY1 + m.r + 2) continue;
+      const [, on, off] = MARK_BLINK.find(([t]) => left < t), lit = GS.blink(f, on, off), col = lit ? 'gold' : 'goldDk';
+      const n = Math.ceil(2 * Math.PI * (m.r + 1) * 1.5), ring = (rad, cl, every) => dotRing(c, cx, cy, rad, n, cl, every);
+      if (lit && left < 1) {   // the last second: a dither
+        for (let j = -F(m.r); j <= F(m.r); j += 2) for (let i = -F(m.r); i <= F(m.r); i++) {
+          if (((i + (j >> 1) * 2) & 3) === 0 && i * i + j * j < (m.r - 1.5) * (m.r - 1.5)) GS.px(c, cx + i, cy + j, 'goldDk');
+        }
+      }
+      ring(m.r + 1, 'ink', 1); ring(m.r - 1, 'ink', 1); ring(m.r, col, 1);
+      if (u < 1 && m.r * (1 - u) > 3) ring(m.r * (1 - u), col, 6);   // closing in
+      MARK_ICON.forEach((row, j) => [...row].forEach((ch, i) => {
+        if (ch === '#') GS.px(c, cx - 2 + i, cy - 2 + j, col);
+      }));
+    }
+  }
+  // A strike, over everyone for BOLT_SHOW frames.
+  const BOLT_SHOW = 6;
+  function drawBolts(c, s, f) {
+    for (const b of s.rain.bolts) {
+      const k = f - b.f0;
+      if (k >= BOLT_SHOW) continue;
+      const [tx, ty] = scr(s, b.x, b.y);
+      if (ty < FY0 || tx < -24 || tx > 280) continue;
+      const n = Math.max(2, Math.ceil((ty - FY0) / 8)), x0 = tx + R((GS.hash2(b.id, 3) - .5) * 30), pts = [];
+      for (let j = 0; j <= n; j++) {
+        const jag = j > 0 && j < n ? R((GS.hash2(b.id * 31 + j, 7) - .5) * 10) : 0;
+        pts.push([R(x0 + (tx - x0) * j / n) + jag, R(FY0 + (ty - FY0) * j / n)]);
+      }
+      const full = k < BOLT_SHOW - 2;
+      if (full) {
+        for (let j = 0; j < n; j++) for (const dx of [-1, 1]) GS.line(c, pts[j][0] + dx, pts[j][1], pts[j + 1][0] + dx, pts[j + 1][1], 'goldHi');
+        const [fx, fy] = pts[n >> 1], side = GS.hash2(b.id, 9) < .5 ? -1 : 1;
+        GS.line(c, fx, fy, fx + side * 6, fy + 5, 'white'); GS.line(c, fx + side * 6, fy + 5, fx + side * 8, fy + 11, 'white');
+      }
+      for (let j = 0; j < n; j++) GS.line(c, pts[j][0], pts[j][1], pts[j + 1][0], pts[j + 1][1], 'white');
+      if (k < 3) dotRing(c, tx, ty, b.r, Math.ceil(2 * Math.PI * b.r * 1.5), 'white', 1);
+    }
+  }
+  // where a spring or a rain-filled pool reaches into the zone (wetZone), the zone's ring and fill once more over the
+  // water: on bg2, only on its pixels (source-atop), so the water hides neither, and they ripple with it and go through
+  // the match end's mosaic and dim with the rest of the field
   let wetBuf = null;
   function zoneOverWater(c, ox, oy, s, f) {
     if (!wetBuf) wetBuf = GS.makeCanvas(c.canvas.width, c.canvas.height);
@@ -886,13 +1007,17 @@
     o = o || {};
     const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE, st = GS.stage(stage);
     L.bg1.drawImage(GS.mapCanvas(stage, SC), ox, oy);
-    GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);   // the zone's ring on the map (over a spring's water too: zoneOverWater)
+    const wet = s.rain && GS.wetGround(stage, SC, s.rain.wet);   // wet ground
+    if (wet) L.bg1.drawImage(wet, ox, oy);
+    if (s.rain) shadeGround(L.bg1, s.rain, o.endT);              // storm shadow
+    GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);   // the zone's ring on the map (over pool water too: zoneOverWater)
     if (st.look === 'gate') GS.drawGateFlags(L.bg1, st, ox, oy, SC, s.zone, f);   // the banners on the gate posts
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, s.trees);   // sand (live), over the zone's ring (the fort); a forest's trees
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
     GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
     if (s.waves) drawSea(L.bg2, ox, oy, f);
     GS.drawPuddles(L.bg2, stage, s.pools.map(p => p.level), ox, oy, SC, f);
+    if (s.rain) drawRainRings(L.bg2, s, st, ox, oy, f);
     if (s.springs) drawSprings(L.bg2, s, st, ox, oy, f);
     if (st.wetZone) zoneOverWater(L.bg2, ox, oy, s, f);
     GS.fx.wave = GS.state.reduced ? null : { y0: FY0, y1: FY1, amp: 1, period: 32, phase: F(f / 2) };
@@ -903,9 +1028,12 @@
     if (s.real) drawPumpsAtTap(c, stage, s.pumps, ox, oy, f);
     if (s.pads) drawPads(c, s, f);
     if (s.items) drawItems(c, s, f);
+    if (s.rain) drawRain(c, s, f);              // under the splashes, actors and shots
+    if (s.rain) drawBoltMarks(c, s, f);
     drawParts(c, s, f);                         // ground splashes under the actors
     drawActors(c, s, f, o);
     drawShots(c, s, f);
+    if (s.rain) drawBolts(c, s, f);             // over everyone
     drawAim(c, s, f, o.aim);
     drawEdges(c, s, f);
     if (s.waves) drawTideMarks(c, s, f, oy, o);
@@ -1070,6 +1198,10 @@
       const k = on[F(f / 60) % on.length], t = a.buffs[k];
       if (buffShown(t, f)) GS.spr(c, 'buff_' + k, 129, 200, { pal: ITEM_PAL[k] });
       GS.text8(c, String(Math.ceil(t - 1e-9)), 140, 200, { set: 'H3' });
+    } else if (s.rain && s.rain.end === null) {
+      // the rain: a drop per step
+      const r = s.rain, n = r.step + (r.warning ? 1 : 0);
+      for (let k = 0; k < n; k++) if (k < r.step || GS.blink(f, 8, 8)) GS.spr(c, 'drop', 130 + k * 9, 200, { pal: 'water' });
     }
     // weapon name + state
     if (s.label) GS.text8(c, s.label, 16, 208, { set: 'H7' });
@@ -1129,8 +1261,11 @@
     if (open >= 1) GS.text16(c, m.text, 128, 40, { align: 'center' });
   }
 
+  // o: { noMsg, noMarker, aim, youTag, endT (drawEnd's clock) }
   function drawScene(L, s, o) {
     o = o || {};
+    // set every frame, so no flash outlives its frames
+    GS.fx.flash = s.rain ? thunderFlash(s.rain) : 0;
     drawField(L, s, o);
     drawTop(L.hud, s, Math.max(0, s.f));
     drawBottom(L.hud, s, Math.max(0, s.f));
@@ -1246,8 +1381,10 @@
   function drawEnd(L, s, kind, t) {
     const E = s.endE, T = endTiming(kind), c = L.hud;
     // hide the YOU ▼ once the banner is up: through the half band it read as a stray glyph between the words
-    drawScene(L, s, { noMsg: true, noMarker: t >= T.banner });
-    GS.fx.flash = T.flash && t >= 5 && t < 7 ? 1 : 0;
+    drawScene(L, s, { noMsg: true, noMarker: t >= T.banner, endT: t });
+    // no end flash right after a strike
+    const thunderNear = s.rain && s.rain.thunder !== null && GS.state.frame - s.rain.thunder < 60;
+    GS.fx.flash = T.flash && !thunderNear && t >= 5 && t < 7 ? 1 : GS.fx.flash;
     if (t < T.banner) return;
     if (s.dim) { GS.fx.dim = true; GS.fx.dimTarget = 'bg'; }
     GS.half(c, 0, 88, 256, 32, 'ink');
@@ -1363,7 +1500,7 @@
     let dim, open;
     if (closing >= 0) { dim = 1 - closing / 6; open = 1 - GS.step(closing, 0, 6); }
     else { dim = Math.min(1, (t + 1) / 8); open = GS.step(t + 1, 0, 6); }
-    GS.fx.dim = dim; GS.fx.dimTarget = 'bgobj';
+    GS.fx.dim = dim; GS.fx.dimTarget = 'bgobj'; GS.fx.flash = 0;   // no strike flash under the menu
     drawPauseWin(L.hud, s, t, menu, open);
   }
 
@@ -1429,6 +1566,10 @@
     gate: ['陣地は せきしょの もん!', '上下の うら道から まわれ!'],
     // a stage with springs (v.springs): its hints at the start (tests/lab.test.mjs checks that they fit the ROM)
     spring: ['上と下の いずみは 枯れない!', '陣地の 水でも ダメージ×2!'],
+    // a stage with rain: its hints, and the sky's lines as each step nears and begins
+    rain: ['雨が ふると タンクに 水!', 'のこり30秒で どしゃぶり!'],
+    sky: [['もうすぐ 雨が ふる!', '雨が ふってきた!'], ['もうすぐ どしゃぶり!', 'どしゃぶりと かみなりだ!']],
+    bolt: { tip: 'しるしに かみなりが おちる!', hit: 'かみなりに うたれた!', ko: name => name + 'に かみなりが おちた' },
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1455,8 +1596,8 @@
     try { GS.drawPumps(c, stage, pumps, ox, oy, SC, f); } finally { GS.PUMP_LAYOUT = base; }
   }
 
-  // Build every cached static image of a stage once (map at 1/3, 1/10, 1/30, all 6 puddle levels) when its first
-  // round starts, so no level change rasterises a puddle in the middle of the match (~5-10 ms each).
+  // Build every cached static image of a stage once (map at 1/3, 1/10, 1/30, all 6 puddle levels, the rain's wet
+  // ground) when its first round starts, so no level change rasterises one mid-match (~5-10 ms each).
   const warmed = new Set();
   function prewarm(id) {
     if (warmed.has(id)) return;
@@ -1464,6 +1605,7 @@
     const c = GS.makeCanvas(8, 8).getContext('2d');
     [SC, 0.1, 1 / 30].forEach(k => GS.mapCanvas(id, k));
     for (let lv = 0; lv <= 5; lv++) [SC, 0.1].forEach(k => GS.drawPuddles(c, id, [lv, lv, lv, lv], 0, 0, k, 0));
+    if (GS.stage(id).look === 'rain') for (let k = 1; k <= GS.WET_LEVELS; k++) GS.wetGround(id, SC, k);
   }
 
   function makeView(kind) {
@@ -1498,6 +1640,8 @@
       // (-1: none yet)
       waves: g.tide ? g.tide.ids.map(id => { const p = g.puddles.find(q => q.id === id); return { id, ph: -1, fuse: -1, left: -1, n: -1, x: p.x * SC, top: p.y < C.height / 2 }; }) : null,
       tideSeen: -1, tideHeard: -1, tideLanded: -1,
+      // a stage with rain (null without): the sky, the ground's wetness, and the lightning's marks and bolts
+      rain: g.rain ? { step: 0, warning: false, time: 0, warned: 0, begun: 0, wet: 0, end: null, thunder: null, marks: [], bolts: [], seen: -1 } : null,
       seenFx: new WeakSet(), seenEv: new WeakSet(), boost: new Map(), lastCombat: g.combatSequence,
       tips: {}, zoneSeen: 'neutral', zoneSince: 0, zoneSaid: 'neutral', poolW: g.puddles.map(p => p.water), dryArmed: g.puddles.map(() => true),
       prevHp: g.actors[0].hp, prevRemain: g.remainingTime(), prevScores: g.scores.slice(), lastSec: 99, heartT: 0,
@@ -1537,9 +1681,15 @@
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
-    // a tide brings water in and takes it out (game.mjs TIDE_RULES), a spring wells up: the field total follows them,
-    // rounded up as the field water is, so the pause screen never shows more water than there was
-    if (g.tide || v.springs) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - 1e-7);
+    // a tide, a spring or the rain into the pools: the field total follows it, rounded up as the field water is
+    if (g.tide || v.springs || g.rain) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - (g.rain ? g.rain.inTanks : 0) - 1e-7);
+    if (v.rain) {
+      const r = v.rain, S = rules.RAIN_RULES.steps, t = g.time;
+      r.step = g.rain.step; r.warning = g.rain.warning; r.time = t;
+      r.wet = r.step < 1 ? 0 : [S[1].at, (S[1].at + S[2].at) / 2, S[2].at, S[2].at + 10].filter(at => t > at).length;
+      if (g.state === 'ended' && r.end === null) r.end = v.f;
+      r.marks = g.rain.marks.map(m => ({ x: m.x * SC, y: m.y * SC, r: m.r * SC, at: m.at, strikeAt: m.strikeAt }));
+    }
     v.padIn = g.pads.map(p => (p.dropAt === null ? -1 : p.dropAt - g.time));
     if (v.waves) {
       // ph: 0..1 over the warning before the next wave, 1..2 while a wave fills its pool, 2..3 over WAVE_AFTER seconds
@@ -1605,6 +1755,7 @@
     matchDoors(v);
     const kills = matchHits(v, g, fx);
     matchKOs(v, g, kills, demo);
+    if (v.rain) matchLightning(v, g, demo);
     matchShots(v, g);
     matchPools(v, g, demo);
     matchEvents(v, g, demo);
@@ -1748,6 +1899,35 @@
     });
   }
 
+  // New lightning strikes: bolts, one flash and thunder, each body's hit and a KO's line (nobody's kill).
+  function matchLightning(v, g, demo) {
+    const sky = v.rain, f = v.f, fresh = g.rain.strikes.filter(s => s.id > sky.seen);
+    sky.bolts = sky.bolts.filter(b => f - b.f0 < SCORCH);
+    if (!fresh.length) return;
+    sky.seen = Math.max(...fresh.map(s => s.id));
+    sky.thunder = GS.state.frame;
+    v.ev.push({ sfx: 'thunder' });
+    const hit = new Set(), down = [];
+    for (const s of fresh) {
+      const x = s.x * SC, y = s.y * SC;
+      sky.bolts.push({ id: s.id, x, y, r: s.r * SC, f0: f });
+      for (let i = 0; i < 6; i++) {
+        const an = (i / 6) * Math.PI * 2;
+        v.parts.push({ type: 'splash', x, y, vx: Math.cos(an) * .7, vy: Math.sin(an) * .5, t0: f, dur: 14, pal: 'gold' });
+      }
+      s.hit.forEach(id => hit.add(id));
+      down.push(...s.down);
+    }
+    hit.forEach(id => { const a = v.actors[id]; markHit(v, a, a.x, a.y - 4); });
+    if (hit.has(0)) {
+      const you = v.actors[0];
+      v.parts.push({ type: 'num', x: you.x, y: you.y - 10, t0: f, dur: 24, text: String(GS.app.rules.LIGHTNING_RULES.damage), gold: false });
+      v.ev.push({ shake: [2, 4] }); hitStop(v, STOP_HIT);
+      if (!demo) pushMsg(v, 'self', TXT.bolt.hit, 'danger');
+    }
+    if (!demo) for (const id of down) pushMsg(v, id === 0 ? 'self' : 'ko', id === 0 ? TXT.selfDown : TXT.bolt.ko(N16(id)), id === 0 ? 'danger' : 'std');
+  }
+
   // shots (sounds, long-barrel shake and hit stop) and long-barrel charges (tally per orb step / enemy lock-on)
   function matchShots(v, g) {
     const rules = GS.app.rules, A = v.actors, you = g.actors[0];
@@ -1821,9 +2001,9 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand, drop pads, sliding doors, the checkpoint and springs: once; the forest's long-barrel line
-  // once YOU holds it; a tide: its rule once, then each wave as it comes and lands); then keep the values the next step
-  // compares with
+  // line, a stage's own (sand, drop pads, sliding doors, the checkpoint, springs and rain: once; the forest's long-barrel
+  // line once YOU holds it; the sky's changes; a tide: its rule once, then each wave as it comes and lands); then keep
+  // the values the next step compares with
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, you = g.actors[0];
     if (!demo && g.state === 'playing') {
@@ -1859,6 +2039,21 @@
       if (v.doors.length) stageHints('door');                      // sliding doors
       if (GS.stage(v.stage).look === 'gate') stageHints('gate');   // the checkpoint
       if (v.springs) stageHints('spring');                         // springs
+      if (v.rain) stageHints('rain');                              // rain
+      const rain = g.rain, sky = v.rain;
+      if (rain && v.f > CD_MSG) {
+        // each step of the sky as it nears and begins, and the marks' tip once
+        if (rain.warning && sky.warned !== rain.step + 1) {
+          sky.warned = rain.step + 1;
+          pushMsg(v, 'sky', TXT.sky[rain.step][0], 'std', { until: v.f + Math.ceil((rain.nextAt - g.time) * 60) });
+        }
+        if (rain.step > sky.begun) {
+          sky.begun = rain.step;
+          pushMsg(v, 'sky', TXT.sky[rain.step - 1][1], 'std');
+          v.ev.push({ sfx: rain.step === 1 ? 'drop' : 'rumble' });
+        }
+        if (rain.bolts && !v.tips.bolt) { v.tips.bolt = 1; pushMsg(v, 'bolt', TXT.bolt.tip, 'std'); }
+      }
       const tide = g.tide;
       if (tide && v.f > CD_MSG) {
         // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line

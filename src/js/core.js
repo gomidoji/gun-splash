@@ -47,6 +47,8 @@
     // its pebbles; the stones of its rim
     mossA: '#3F6B48', mossB: '#5C8A54', mossDk: '#2C5038', basin: '#4A4A38', basinHi: '#6A6650',
     stone: '#9A9A8C', stoneHi: '#C8C8B8',
+    // the rain: soaked ground, a pool's hollow, standing water
+    wetA: '#3C5C58', wetB: '#728866', hollow: '#30504C', sheen: '#5A8486', sheenHi: '#A0C8C0',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -1045,6 +1047,7 @@
       }
       if (forest) forestLitter(c, w, h);
       if (st.look === 'spring') springBasins(c, st, scale, big);
+      if (st.look === 'rain') rainHollows(c, st, scale, big);
       for (const o of st.obstacles) {
         const x = R(o.x * scale), y = R(o.y * scale), ow = Math.max(1, R(o.w * scale)), oh = Math.max(1, R(o.h * scale));
         if (big) {
@@ -1140,6 +1143,73 @@
       }
     }
   }
+  // The rain look: under each pool a darker hollow its full size, showing how far the rain will spread it.
+  function rainHollows(c, st, scale, big) {
+    const g = big ? 2 : 1;
+    const dot = (x, y) => (big ? TILE16[y & 15][x & 15] === 'b' : (y & 3) === 0 && (x & 3) === ((y & 4) >> 1));
+    for (const p of st.pools) {
+      const poly = poolOutline(p, 1, scale / g);
+      let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+      for (const [x, y] of poly) { mnx = Math.min(mnx, x); mny = Math.min(mny, y); mxx = Math.max(mxx, x); mxy = Math.max(mxy, y); }
+      const x0 = F(mnx) - 1, y0 = F(mny) - 1, cw = Math.ceil(mxx) - x0 + 2, ch = Math.ceil(mxy) - y0 + 2;
+      const M = rasterPoly(poly, x0, y0, cw, ch, 1);
+      for (let j = 1; j < ch - 1; j++) for (let i = 1; i < cw - 1; i++) {
+        const k = j * cw + i;
+        if (!M[k]) continue;
+        // the edge dithered, so the rim is soft
+        const edge = !(M[k - 1] && M[k + 1] && M[k - cw] && M[k + cw]), glint = big && GS.hash2((x0 + i) * g, (y0 + j) * g + 5) < .07;
+        c.fillStyle = glint && !edge ? PAL.sheen : PAL.hollow;
+        for (let y = (y0 + j) * g; y < (y0 + j + 1) * g; y++) for (let x = (x0 + i) * g; x < (x0 + i + 1) * g; x++) {
+          if (!dot(x, y) && !(edge && (x + y) & 1)) c.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+  }
+  // The wet ground over a 'rain' map, wetter at each level; null for any other look and below 1/4.
+  GS.WET_LEVELS = 4;
+  const wetCache = new Map();
+  GS.wetGround = function (stageId, scale, level) {
+    const st = GS.stage(stageId);
+    level = Math.min(GS.WET_LEVELS, level | 0);
+    if (!st || st.look !== 'rain' || level <= 0 || scale < 1 / 4) return null;
+    const key = st.id + '@' + scale + '#' + level; let cv = wetCache.get(key); if (cv) return cv;
+    const w = R(1200 * scale), h = R(720 * scale);
+    cv = mk(w, h); const c = ctx2d(cv);
+    // keep: walls and pools, with a margin
+    const keep = new Uint8Array(w * h);
+    const keepRect = (x0, y0, x1, y1) => {
+      for (let y = Math.max(0, y0); y < Math.min(h, y1); y++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) keep[y * w + x] = 1;
+    };
+    for (const o of st.obstacles) {
+      const x = R(o.x * scale), y = R(o.y * scale), ow = Math.max(1, R(o.w * scale)), oh = Math.max(1, R(o.h * scale));
+      keepRect(x - 2, y - 2, x + ow + 4, y + oh + 5);
+    }
+    for (const p of st.pools) {
+      const pr = GS.RULES.puddleShape(p).radius, r = (pr + 3 / scale) * scale, x0 = F(p.x * scale - r), y0 = F(p.y * scale - r), n = Math.ceil(2 * r) + 1;
+      const M = rasterPoly(poolOutline(p, 1 + 2 / (pr * scale), scale), x0, y0, n, n, 1);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (M[j * n + i]) keepRect(x0 + i, y0 + j, x0 + i + 1, y0 + j + 1);
+    }
+    const open = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !keep[y * w + x];
+    c.fillStyle = PAL.wetA;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (TILE16[y & 15][x & 15] === 'b' && open(x, y) && GS.hash2(x, y + 1) < level * .18) c.fillRect(x, y, 1, 1);
+    }
+    // sheets of water in some 12 px cells
+    for (let ty = 0; ty < h; ty += 12) for (let tx = 0; tx < w; tx += 12) {
+      const a = GS.hash2(tx + 23, ty + 5), from = F(a / .07) + 1;
+      if (from > level) continue;
+      const sw = Math.min(8, 2 + 2 * (level - from) + (GS.hash2(ty, tx) < .5 ? 1 : 0));
+      const x = tx + F(GS.hash2(ty + 7, tx + 23) * (12 - sw)), y = ty + F(GS.hash2(tx + ty, tx + 41) * 10);
+      let ok = true;
+      for (let j = -1; j <= 2 && ok; j++) for (let i = -1; i <= sw && ok; i++) ok = open(x + i, y + j);
+      if (!ok) continue;
+      c.fillStyle = PAL.sheen;
+      if (sw >= 4) c.fillRect(x + 1, y, sw - 2, 1);
+      c.fillRect(x, y + 1, sw, 1);
+      c.fillStyle = PAL.sheenHi; c.fillRect(x + 1, sw >= 4 ? y : y + 1, 1, 1);
+    }
+    wetCache.set(key, cv); return cv;
+  };
   // The checkpoint look of a map (a stage with look 'gate': the gate lab stage): a meadow (the stage's ground) inside a
   // hedge (the band no body reaches); a sill of bare earth across the gate on the wall's line, from post to post; the
   // highway along the zone's row from spawn to spawn, over the sill; a back path round the outer end of each wall; the
@@ -1640,7 +1710,7 @@
   const fineKeys = [], FINE_MAX = 96;
   // New stage data (data.js GS.setGameData called again): drop the map and puddle images built from the old data.
   // (The puddle outlines are cached by game.mjs per pool object, and setGameData creates those afresh.)
-  GS.clearMapCaches = function () { mapCache.clear(); puddleCache.clear(); fineKeys.length = 0; GS.dirty = true; };
+  GS.clearMapCaches = function () { mapCache.clear(); wetCache.clear(); puddleCache.clear(); fineKeys.length = 0; GS.dirty = true; };
   const CYCLE = ['waterShallow', 'water', 'waterDk', 'waterHi'];
   // Live match (the play screen entered with params.live, on the stage GS.app.game is playing): game.mjs refills and
   // slows an actor whose centre is within the body reach (CONFIG.radius) of the real shoreline, which shrinks with
@@ -1923,6 +1993,12 @@
       { w: 'noise', d: 2, lp: 5200, at: 10, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 4, at: 10, g: 0.9 }],
     clackEnemy: [{ w: 'noise', d: 2, lp: 5200, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 3, g: 0.9 },
       { w: 'noise', d: 2, lp: 5200, at: 10, g: 0.7 }, { w: 'tri', f: 1320, f1: 1180, d: 4, at: 10, g: 0.9 }],
+    // a lightning strike: a crack, then a rumble rolling away
+    thunder: [{ w: 'noise', d: 3, lp: 7000, g: 1.3 }, { w: 'noise', d: 6, lp: 2600, at: 2, g: 1.2 }, { w: 'tri', f: 70, f1: 38, d: 36, at: 4, g: 1.3 },
+      { w: 'noise', d: 14, lp: 900, at: 8, g: 1.1 }, { w: 'noise', d: 16, lp: 500, at: 22, g: 0.85 }, { w: 'noise', d: 22, lp: 280, at: 38, g: 0.5 }],
+    // the downpour beginning: thunder far off, no crack
+    rumble: [{ w: 'tri', f: 52, f1: 34, d: 48, g: 0.9 }, { w: 'noise', d: 18, lp: 520, g: 0.7 }, { w: 'noise', d: 22, lp: 360, at: 16, g: 0.55 },
+      { w: 'noise', d: 26, lp: 220, at: 34, g: 0.4 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,
@@ -2126,7 +2202,8 @@
         if (ix + hw + 1 < W) out.fillRect(ix + hw + 1, y, W - (ix + hw + 1), 1);
       }
     }
-    if (fx.flash > 0) {
+    // (none under the settings or manual, where it would stay)
+    if (fx.flash > 0 && !GS.state.settingsOpen && !GS.state.manualOpen) {
       out.globalCompositeOperation = 'lighter'; const v = R(176 * GS.clamp(fx.flash, 0, 1));
       out.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; out.fillRect(0, 0, W, H); out.globalCompositeOperation = 'source-over';
     }

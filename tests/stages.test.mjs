@@ -30,14 +30,15 @@ for (const stage of ALL_STAGES) {
       assert.ok(queue.some(p => distance(p, target) < 15 && g.clearPath(p, target, CONFIG.radius + 2)),
         `unreachable ${target.id}`);
     }
-    assert.equal(g.initialTotalWater, 1200);
+    // (the rain stage's pools start nearly dry)
+    assert.equal(g.initialTotalWater, stage.id === 'rain' ? 860 : 1200);
     assert.equal(g.actors.length, 6);
   });
   test(`${stage.id}: preserves all water, mirrored supplies and unobstructed pump flow`, () => {
     const g = new Game(20, stage.id);
     assert.equal(g.puddles.length, 4);
-    assert.deepEqual(g.puddles.map(p => p.water), [70, 70, 180, 180]);
-    assert.deepEqual(g.puddles.map(p => p.capacity), [100, 100, 250, 250]);
+    assert.deepEqual(g.puddles.map(p => p.water), stage.id === 'rain' ? [30, 30, 50, 50] : [70, 70, 180, 180]);
+    assert.deepEqual(g.puddles.map(p => p.capacity), stage.id === 'rain' ? [100, 100, 500, 500] : [100, 100, 250, 250]);
     assert.deepEqual(g.taps.map(t => t.water), [100, 100, 100, 100]);
     for (const [i, j] of [[0, 1], [2, 3]]) {
       assert.equal(g.puddles[i].x + g.puddles[j].x, 1200);

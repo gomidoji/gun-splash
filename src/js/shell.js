@@ -624,7 +624,7 @@
   function openSettings() {
     if (!settingsEl.hidden) return;
     settingsReturn = focusTrigger();
-    settingsEl.hidden = false; GS.state.settingsOpen = true; GS.input.clear(); releasePad(); syncSettings(); syncInert();
+    settingsEl.hidden = false; GS.state.settingsOpen = true; GS.dirty = true; GS.input.clear(); releasePad(); syncSettings(); syncInert();
     const b = $('#settings .seg button.on') || $('#settings button'); if (b) b.focus();
   }
   function closeSettings() {

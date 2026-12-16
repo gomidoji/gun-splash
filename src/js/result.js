@@ -160,6 +160,7 @@
     const players = (M.players || []).map((p, i) => Object.assign({ name16: GS.NAME16[i], name8: GS.NAME8[i], team: i < 3 ? 'blue' : 'orange', alive: true }, p));
     const you = players.find(p => p.self) || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' };
     const D = { o, variant: variant || null, players, you, youTeam: you.team || 'blue' };
+    D.stage = M.stage && M.stage.id ? M.stage.id : null;   // the stage played (live only)
     D.winner = o === 'draw' ? null : o === 'win' ? D.youTeam : other(D.youTeam);
     D.capture = Object.assign({ blue: 0, orange: 0 }, M.capture || {});
     D.captureRaw = M.captureRaw ? Object.assign({ blue: 0, orange: 0 }, M.captureRaw) : null;
@@ -178,8 +179,8 @@
     // M.jingle null (live: play's end banner already played it) = no jingle on page 1
     D.jingle = M.jingle !== undefined ? M.jingle : o;
     // water: display values and bar pixels both by the largest remainder method. The total is the match's water
-    // (game.mjs initialTotalWater: the stage's at the start, plus what a bucket or a wave brought in, minus what ebbed
-    // out), the bar is 192px = total. ぴったり! only when the four parts really add up to it (|sum - total| < 0.5, give
+    // (game.mjs initialTotalWater: the stage's at the start, plus any new water, minus what ebbed out), the bar is
+    // 192px = total. ぴったり! only when the four parts really add up to it (|sum - total| < 0.5, give
     // or take the float error a tide's many small steps leave: a total a hair under .5 rounds down while the parts sum
     // to .5); otherwise each part is shown as it is.
     const w = M.water || {};
@@ -329,8 +330,22 @@
     GS.ellipse(c, x + 19 * s, y, 8 * s, 4 * s, 'white', { fill: true });
     GS.rect(c, x - 8 * s, y + 3 * s, 34 * s, 1, 'win2');
   }
-  function skyWin(L, t) {
+  // A rainbow after the rain (a win on the rain stage): seven bands round (BOW.x, BOW.y), the inner one dithered.
+  const BOW = { x: 236, y: 150, r: 72, w: 2, cols: ['danger', 'orange', 'gold', 'self', 'water', 'blue', 'sky4'] };
+  let bowCv = null;
+  function rainbow(c) {
+    if (!bowCv) {
+      bowCv = GS.makeCanvas(256, 144); const b = bowCv.getContext('2d'), n = BOW.cols.length;
+      for (let y = 0; y < 144; y++) for (let x = 0; x < 256; x++) {
+        const k = F((BOW.r - Math.hypot(x + .5 - BOW.x, y + .5 - BOW.y)) / BOW.w);
+        if (k >= 0 && k < n && !(k === n - 1 && (x + y) & 1)) GS.rect(b, x, y, 1, 1, BOW.cols[k]);
+      }
+    }
+    c.drawImage(bowCv, 0, 0);
+  }
+  function skyWin(L, t, D) {
     GS.gradRows(L.bg1, 0, 143, ['win1', 'win2']);
+    if (D.stage === 'rain') rainbow(L.bg1);
     cloud(L.bg1, 208, 50, 1); cloud(L.bg1, 18, 128, 1); cloud(L.bg1, 120, 134, 2); cloud(L.bg1, 222, 124, 1);
     GS.rect(L.bg1, 0, 144, 256, 80, 'waterDk');
     L.bg2.drawImage(waterCanvas('win'), 0, 144);
@@ -377,7 +392,7 @@
   }
   const PODIUM = { blue: 16, orange: 132 };
   function drawScene(L, D, t) {
-    if (D.o === 'win') skyWin(L, t); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
+    if (D.o === 'win') skyWin(L, t, D); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
     ['blue', 'orange'].forEach(team => podium(L, PODIUM[team], 108, D.winner === team ? 160 : 168));
     if (D.o === 'lose') rain(L.bg2, t);
     GS.fx.wave = D.o !== 'lose' && !red() ? { y0: 145, y1: 223, amp: 1, period: 32, phase: F(t / 2) } : null;

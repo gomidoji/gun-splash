@@ -102,6 +102,13 @@
       descRom: ['陣地の 上と下は いずみ', 'くんでも くんでも わきでる', 'でも 水の中は おそくなる!'],
       ground: ['mossA', 'mossB'],
     },
+    // look 'rain': the first stage's courtyard in the rain (game.mjs RAIN_RULES); core.js lays a hollow under each
+    // pool, play.js draws the rain and the lightning
+    rain: {
+      nameRom: ['どしゃぶりの', '中庭'], levelRom: 'じっけん', look: 'rain',
+      descRom: ['とちゅうから また 雨が ふる', '雨は タンクにも 水たまりにも', 'さいごは かみなりが おちる!'],
+      ground: ['wetA', 'wetB'],
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -216,10 +223,9 @@
         // sand (the special stage, the forest lab stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
         blocks: (s.blocks || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
         pools,
-        // a spring (a pool that wells up, so its water stays) reaches into the zone (at full): play.js draws the zone's
-        // ring and fill over its water too. (The alleys' pools reach in as well, but they run dry; they keep the zone
-        // under them, as published.)
-        wetZone: pools.some(p => p.well && rules.puddleOutline(p, 1).some(v => rules.distance(v, ZONE) < ZONE.r)),
+        // a spring or a rain-filled pool reaches into the zone (at full): play.js draws the zone's ring and fill over
+        // its water too. (The alleys' pools reach in as well, but they run dry; they keep the zone under them.)
+        wetZone: pools.some(p => (p.well || s.rain) && rules.puddleOutline(p, 1).some(v => rules.distance(v, ZONE) < ZONE.r)),
         taps: taps(s.taps || []),
         ground: rom.ground.slice(),
         // how the map is drawn (null: the plain ground and walls); sliding doors, drawn over it by GS.drawDoors
