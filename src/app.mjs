@@ -23,6 +23,7 @@ const query = new URLSearchParams(location.search);
 const SEED = query.has('seed') && Number.isFinite(+query.get('seed')) ? Math.trunc(+query.get('seed')) : null; // ?seed=N
 const AUTO = query.get('auto') === '1';   // ?auto=1: actor 0 is a bot too (needs game.autopilot, see resetGame)
 const newSeed = () => (SEED != null ? SEED : Math.floor(Math.random() * 1e8));
+const PLAYERS = query.get('players') === '2' ? 2 : 1;   // ?players=2: rounds start with two players (as the menu's ふたりで あそぶ)
 
 const STAGE_IDS = STAGES.map(s => s.id);
 const stageNo = id => Math.max(1, STAGE_IDS.indexOf(id) + 1);          // 1..5 (title states stage1..stage5)
@@ -58,16 +59,16 @@ function openAfter(id) {
 }
 
 const game = new Game(newSeed(), 'tutorial');
-const aimAssist = new AimAssist();
+const aimAssists = [new AimAssist(), new AimAssist()];   // one per player
 let demoStage = -1;
 let lastRegular = 'tutorial';   // the regular stage the stage select opens on while the lab stage is selected (ゲームスタート)
 
-// Fresh match on the given stage. autopilot: actor 0 is driven by botControl too (demo / ?auto=1;
-// see tests/autopilot.test.mjs).
+// Fresh match on the given stage, for app.players players (the title demo: one). autopilot: the players' actors are
+// driven by botControl too (demo / ?auto=1; see tests/autopilot.test.mjs).
 function resetGame(stageId, autopilot) {
-  game.reset(newSeed(), stageId);
+  game.reset(newSeed(), stageId, app.demo ? 1 : app.players);
   game.autopilot = !!autopilot;
-  aimAssist.reset();
+  for (const a of aimAssists) a.reset();
   app.countdown = -1;
   app.round++;
   app.recorded = false;
@@ -90,7 +91,9 @@ const app = {
   live: true,
   game,                         // the Game instance (screens only read it)
   rules,                        // game.mjs module namespace: CONFIG, STAGES, WEAPONS, ZONE, OBSTACLES, puddleOutline, ...
-  aimAssist,                    // aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
+  aimAssist: aimAssists[0],     // aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
+  aimAssists,                   // every player's (two players: the second's too)
+  players: PLAYERS,             // 1, or 2 (co-op): how many play the next round (title.js sets it; game.players has the match's)
   selectedStage: 'tutorial',    // 'tutorial' | 'lanes' | 'alleys' | 'maze' | 'special', or a lab stage's id
   session: { record: [] },      // results of this run: 'win' | 'lose' | 'draw' (not saved)
   round: 0,                     // ++ on every reset of the match (see resetGame)
@@ -190,6 +193,7 @@ const app = {
     const st = game.stage;
     return {
       stage: { id: st ? st.id : null, name: st ? st.name : '', level: st ? st.level : '' },
+      players: game.players,
       winner: game.winner,
       reason: game.reason,
       time: game.time,
@@ -254,7 +258,7 @@ window.mizutamari = Object.freeze({ snapshot: () => {
   const c = GS.current;
   const inPlay = c.id === 'play';
   return {
-    stage: game.stage?.id, difficulty: game.stage?.difficulty, lab: validLab(game.stage?.id),
+    stage: game.stage?.id, difficulty: game.stage?.difficulty, lab: validLab(game.stage?.id), players: game.players,
     state: game.state, paused: inPlay && (c.state === 'pause' || !!GS.state.manualOpen || !!GS.state.settingsOpen || !!GS.state.bootOpen),
     countdown: app.countdown, time: game.time, scores: [...game.scores], winner: game.winner, reason: game.reason,
     finaleEndsAt: game.finaleEndsAt, remainingTime: game.remainingTime(),

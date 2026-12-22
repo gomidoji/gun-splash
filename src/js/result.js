@@ -158,8 +158,13 @@
     const M = src || mockFor(o, variant);
     const ck = variant || o;   // warnOnce key
     const players = (M.players || []).map((p, i) => Object.assign({ name16: GS.NAME16[i], name8: GS.NAME8[i], team: i < 3 ? 'blue' : 'orange', alive: true }, p));
-    const you = players.find(p => p.self) || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' };
-    const D = { o, variant: variant || null, players, you, youTeam: you.team || 'blue' };
+    // two players (both rows are marked): one record of the pair for the title and the tip, their numbers added and
+    // the longer of their stays in the zone
+    const selves = players.filter(p => p.self), add = k => selves.reduce((n, p) => n + (+p[k] || 0), 0);
+    const you = selves.length > 1
+      ? { team: selves[0].team, ko: add('ko'), hit: add('hit'), shot: add('shot'), weak: add('weak'), refilled: add('refilled'), capture: Math.max(...selves.map(p => +p.capture || 0)) }
+      : selves[0] || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' };
+    const D = { o, variant: variant || null, players, you, selves, youTeam: you.team || 'blue' };
     D.stage = M.stage && M.stage.id ? M.stage.id : null;   // the stage played (live only)
     D.winner = o === 'draw' ? null : o === 'win' ? D.youTeam : other(D.youTeam);
     D.capture = Object.assign({ blue: 0, orange: 0 }, M.capture || {});
@@ -214,8 +219,10 @@
   const count = (v, max) => GS.clamp(R(+v || 0), 0, max);   // the table has 2 (KO) / 3 digits
   // GS.app.resultSnapshot() (+ session.record) -> a data set in the GS.MOCK.result format for data().
   // Rows: BLUE (team 0) then ORANGE (team 1), by id. Names: game.mjs actor names ('YOU', 'アオ', ...) -> GS.NAME16 / NAME8.
+  // Two players (snap.players 2): both are marked, under their own names ('1P', '2P').
   function liveSource(snap, record) {
     snap = snap || {};
+    const two = snap.players === 2;
     const acts = (snap.actors || []).slice().sort((a, b) => (a.team - b.team) || (a.id - b.id));
     const human = acts.find(a => a.human) || acts.find(a => a.id === 0) || acts[0] || { team: 0 };
     const winner = snap.winner == null ? null : +snap.winner;
@@ -230,10 +237,11 @@
     let tank = 0;
     const players = acts.map(a => {
       const s = a.stats || {}, k = GS.NAME16.indexOf(a.name) >= 0 ? GS.NAME16.indexOf(a.name) : a.id;
+      const tag = two && a.human ? String(a.name) : null;
       if (a.alive) tank += Math.max(0, +a.water || 0);
       return {
-        name16: GS.NAME16[k] || String(a.name || '?'), name8: GS.NAME8[k] || String(a.name || '?'),
-        team: TEAM_OF[a.team] || 'blue', self: a === human, alive: !!a.alive, tank: a.alive ? Math.max(0, +a.water || 0) : 0,
+        name16: tag || GS.NAME16[k] || String(a.name || '?'), name8: tag || GS.NAME8[k] || String(a.name || '?'),
+        team: TEAM_OF[a.team] || 'blue', self: two ? !!a.human : a === human, alive: !!a.alive, tank: a.alive ? Math.max(0, +a.water || 0) : 0,
         ko: count(s.kills, 99), hit: count(s.hits, 999), shot: count(s.shots, 999), weak: count(s.weakShots, 999),
         refilled: count(s.refilled, 999), capture: Math.min(99.9, tenth(s.capture)),
       };
@@ -532,7 +540,10 @@
       GS.text8(c, '-', 156, 156, { set: 'H0' });
       GS.text8(c, fx1(D.capture.orange * q), 168, 156, { set: 'H2' });
     }
-    if (et >= P2.WEAK) GS.text8(c, 'YOU WEAK SHOT ' + R(D.you.weak || 0) + '/' + R(D.you.shot || 0), 28, 168, { set: 'H0' });
+    if (et >= P2.WEAK) {
+      const weak = p => R(p.weak || 0) + '/' + R(p.shot || 0);   // (two players: each one's)
+      GS.text8(c, D.selves.length > 1 ? 'WEAK ' + D.selves.map(p => p.name8 + ' ' + weak(p)).join(' ') : 'YOU WEAK SHOT ' + weak(D.you), 28, 168, { set: 'H0' });
+    }
     if (et >= P2.NEXT && GS.blink(et - P2.NEXT, 30, 30)) GS.text8(c, '▼', 232, 200, { set: 'H0' });
   }
 
@@ -669,7 +680,10 @@
   }
   function sayText(p, D) {
     if (p === 1) return D.sub + ' ' + D.reasonText + '。' + 'TIME ' + fx1(D.time);
-    if (p === 2) return 'せいせきひょう。YOU KO ' + R(D.you.ko || 0) + '、HIT ' + R(D.you.hit || 0) + '/' + R(D.you.shot || 0);
+    if (p === 2) {
+      const row = (name, q) => name + ' KO ' + R(q.ko || 0) + '、HIT ' + R(q.hit || 0) + '/' + R(q.shot || 0);
+      return 'せいせきひょう。' + (D.selves.length > 1 ? D.selves.map(q => row(q.name8, q)).join('。') : row('YOU', D.you));
+    }
     return '水の ゆくえ。しょうごう「' + D.titleLines.join(' ') + '」。' + D.tip;
   }
 

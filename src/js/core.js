@@ -20,6 +20,7 @@
     danger: '#F85078', dangerDk: '#702030', dangerHi: '#F8C0C8',
     water: '#50D0C0', waterDk: '#287880', waterHi: '#B8F8E8',
     self: '#D0F090', neutral: '#E0D8A0', neutralDk: '#787860',
+    self2: '#F890E0', self2Dk: '#983878',   // the second player's (two players)
     waterShallow: '#88D8C0', waterDeep: '#185060', foam: '#E0F0D8',
     g1a: '#507068', g1b: '#98A878', g2a: '#406878', g2b: '#A0B8A0',
     g3a: '#706870', g3b: '#C0A080', g4a: '#485878', g4b: '#88A098', g5a: '#5E5848', g5b: '#86786A',
@@ -62,6 +63,7 @@
     H2: ['#F89048', '#101828', '#F8C898'], H3: ['#F8D860', '#101828', '#A07020'],
     H4: ['#F85078', '#101828', '#F8C0C8'], H5: ['#50D0C0', '#101828', '#B8F8E8'],
     H6: ['#183040', '#486878', '#A8D0C8'], H7: ['#D0F090', '#101828', '#E0D8A0'],
+    H8: ['#F890E0', '#101828', '#F8D0F0'],   // the second player's (two players)
     HL: ['#8898A8', '#101828', '#586878'],   // light-gray text (©, defeated rows)
     HK: ['#101828', '#101828', '#384858'],   // ink text (e.g. "×2" on a danger plate; use style:'plain')
   };
@@ -71,6 +73,7 @@
     H2: [PAL.orangeHi, PAL.orange, PAL.orangeDk], H3: [PAL.goldHi, PAL.gold, PAL.goldDk],
     H4: [PAL.dangerHi, PAL.danger, PAL.dangerDk], H5: [PAL.waterHi, PAL.water, PAL.waterDk],
     H6: [PAL.frameHi, PAL.frameLo, PAL.win], H7: [PAL.white, PAL.self, PAL.neutralDk],
+    H8: [PAL.white, PAL.self2, PAL.self2Dk],
     HL: [PAL.gray, PAL.gray, PAL.grayDk], HK: [PAL.dim, PAL.ink, PAL.ink],
   };
 
@@ -103,6 +106,7 @@
   OBJPAL.danger = tint(PAL.danger, PAL.dangerHi, PAL.dangerDk);
   OBJPAL.neutral = tint(PAL.neutral, PAL.goldHi, PAL.neutralDk);
   OBJPAL.self = tint(PAL.self, PAL.white, PAL.neutralDk);
+  OBJPAL.self2 = tint(PAL.self2, PAL.white, PAL.self2Dk);
   OBJPAL.blueUI = tint(PAL.blue, PAL.blueHi, PAL.blueDk);
   OBJPAL.orangeUI = tint(PAL.orange, PAL.orangeHi, PAL.orangeDk);
   OBJPAL.grayUI = tint(PAL.gray, PAL.white, PAL.grayDk);
@@ -783,7 +787,7 @@
   let menuEpoch = 0;
   let drawingStill = false;   // true while GS.still draws: menus drawn into a still never announce
   GS.invalidateMenus = () => { menuEpoch++; };   // shell calls this when the deck changes; next m.update() re-syncs
-  function menuSig(m) { return m.items.map(i => i.id + ':' + (i.deckLabel || i.label || '')).join('|') + '#' + m.index; }
+  function menuSig(m) { return m.items.map(i => i.id + ':' + (i.deckLabel || i.label || '') + (i.disabled ? '!' : '')).join('|') + '#' + m.index; }
   function syncDeck(m) {
     const sig = menuSig(m); if (sig === m._sig && m._ep === menuEpoch) return; m._sig = sig; m._ep = menuEpoch;
     GS.shell.setDeck({ type: 'menu', fromMenu: true, index: m.index, items: m.items.map(i => ({ id: i.id, label: i.deckLabel || i.label || String(i.id), disabled: !!i.disabled })) });
@@ -994,7 +998,7 @@
       c.fillStyle = PAL.ink; c.fillRect(x0 - 1, y0 - 1, w + 2, 4);
       c.fillStyle = a.self ? PAL.danger : team === 'blue' ? PAL.blue : PAL.orange; c.fillRect(x0, y0, f, 2);
     }
-    if (a.self) GS.spr(c, 'marker_self', sx + Lo.marker[0], sy + Lo.marker[1], { pal: 'self' });
+    if (a.self && a.marker !== false) GS.spr(c, 'marker_self', sx + Lo.marker[0], sy + Lo.marker[1], { pal: 'self' });   // (marker: false: the caller marks it)
   };
 
   // ---- map ----------------------------------------------------------------
@@ -1791,7 +1795,7 @@
     else GS.circle(c, cx, cy, r, cl);
   };
   // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink}], pumps:[{level, operating}],
-  //   zone, actors:[{x,y,team,self,alive,charging}], cam:{x,y} (1/3-scale camera)}
+  //   zone, actors:[{x,y,team,self,col,alive,charging}], cam:{x,y} (1/3-scale camera)}; col: a self's own colour
   GS.radar = function (c, x, y, snap, frame) {
     snap = snap || {}; frame = frame || 0; x = R(x); y = R(y);
     const st = GS.stage(snap.stage || 'tutorial'); if (!st) return;
@@ -1821,7 +1825,7 @@
       if (a.alive === false) return;
       const team = a.team === 1 || a.team === 'orange' ? 'orange' : 'blue';
       let cc = PAL[team];
-      if (a.self) cc = GS.blink(frame, 16, 16) ? PAL.white : PAL.blue;
+      if (a.self) cc = GS.blink(frame, 16, 16) ? PAL.white : a.col ? col(a.col) : PAL.blue;
       else if (a.charging && team === 'orange') cc = GS.alt(frame, 10) ? PAL.white : PAL.orange;
       c.fillStyle = cc; c.fillRect(x + R(a.x / 30) - 1, y + R(a.y / 30) - 1, 2, 2);
     });
@@ -1849,11 +1853,18 @@
     ArrowUp: ['up'], KeyW: ['up'], ArrowDown: ['down'], KeyS: ['down'], ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
     Enter: ['ok'], NumpadEnter: ['ok'], Space: ['ok'], Escape: ['back', 'pause'], Backspace: ['back'],
     KeyE: ['weapon'], KeyR: ['restart'], KeyP: ['pause'],
+    Slash: ['weapon2'],   // the second player's weapon key (two players)
   };
+  // The keys a player holds in a match (GS.input.control). One player: WASD and the arrows move, F or Space fires
+  // (the mouse too). Two players: WASD and F / Space are the first player's, the arrows and Enter the second's.
+  const KEYS_ALL = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'] };
+  const KEYS_P1 = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] };
+  const KEYS_P2 = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] };
+  const FIRE_P1 = ['KeyF', 'Space'], FIRE_P2 = ['Enter', 'NumpadEnter'];
   const inp = {
     keys: new Set(), virt: new Set(), pend: new Set(), now: new Set(),
     pend2: { justDown: false, justUp: false, moved: false },
-    stickT: { x: 0, y: 0 }, lastDir: { x: 1, y: 0 }, mouseFire: false,
+    stickT: { x: 0, y: 0 }, lastDir: { x: 1, y: 0 }, mouseFire: false, keysUsed: false,
   };
   const pointer = { x: -1, y: -1, inside: false, down: false, justDown: false, justUp: false, moved: false, type: 'mouse' };
   let display = null, dctx = null, headless = false;
@@ -1868,6 +1879,78 @@
     if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
     return { x, y };
   }
+  const heldKey = codes => codes.some(code => inp.keys.has(code));
+  function keyDir(K) {
+    let x = (heldKey(K.right) ? 1 : 0) - (heldKey(K.left) ? 1 : 0), y = (heldKey(K.down) ? 1 : 0) - (heldKey(K.up) ? 1 : 0);
+    if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
+    return { x, y };
+  }
+  // Pads (the Gamepad API's standard mapping), read once a frame (readPads). In a match the left stick or the d-pad
+  // moves, the right stick aims (else the way it moves), A / RB / RT fire, X / Y / LB / LT change the weapon and START
+  // pauses; in the menus the stick or the d-pad picks, A or START decides and B goes back.
+  // A pad counts from its first button or stick (padSeen): a device that only reports itself is in nobody's hands.
+  // dead: the sticks' dead zone; aim: how far the right stick must lean to aim; on / off: a stick's lean that presses
+  // and lets go of a menu direction.
+  const PAD = { dead: 0.25, aim: 0.4, on: 0.6, off: 0.4, fire: [0, 5, 7], weapon: [2, 3, 4, 6], ok: [0, 9], back: [1], pause: [9],
+    up: 12, down: 13, left: 14, right: 15 };
+  const pads = [];              // the pads in hand this frame, by index: { index, x, y, aim, fire, weapon }
+  const padPrev = new Map();    // index -> what it held last frame (the buttons and the menu directions)
+  const padSeen = new Set();
+  function readPads() {
+    pads.length = 0;
+    let list = null;
+    try { list = navigator.getGamepads ? navigator.getGamepads() : null; } catch (e) { list = null; }
+    if (!list) return;
+    // under a modal layer or without the focus a pad plays nothing, as the keys
+    const live = !inputBlocked() && (typeof document.hasFocus !== 'function' || document.hasFocus());
+    for (const gp of list) {
+      if (!gp || !gp.connected) continue;
+      const btn = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
+      const any = list => list.some(btn);
+      const prev = padPrev.get(gp.index) || {};
+      const ax = i => (Number.isFinite(gp.axes[i]) ? gp.axes[i] : 0);
+      let lx = ax(0), ly = ax(1);
+      const lean = Math.hypot(lx, ly);
+      if (lean < PAD.dead) lx = ly = 0;
+      else { const k = Math.min(1, (lean - PAD.dead) / (1 - PAD.dead)) / lean; lx *= k; ly *= k; }
+      const dx = (btn(PAD.right) ? 1 : 0) - (btn(PAD.left) ? 1 : 0), dy = (btn(PAD.down) ? 1 : 0) - (btn(PAD.up) ? 1 : 0);
+      const rx = ax(2), ry = ax(3), rl = Math.hypot(rx, ry);
+      // a menu direction: the d-pad, or the stick leaning past `on` (held until it comes back inside `off`)
+      const dir = (name, d, v) => d || v > (prev[name] ? PAD.off : PAD.on);
+      const now = {
+        fire: any(PAD.fire), weapon: any(PAD.weapon), ok: any(PAD.ok), back: any(PAD.back), pause: any(PAD.pause),
+        up: dir('up', dy < 0, -ax(1)), down: dir('down', dy > 0, ax(1)), left: dir('left', dx < 0, -ax(0)), right: dir('right', dx > 0, ax(0)),
+      };
+      padPrev.set(gp.index, now);
+      if (!padSeen.has(gp.index)) {
+        if (!(lean >= PAD.on || rl >= PAD.on || gp.buttons.some((b, i) => btn(i)))) continue;
+        padSeen.add(gp.index);
+      }
+      const pad = { index: gp.index, x: 0, y: 0, aim: null, fire: false, weapon: false };
+      pads.push(pad);
+      if (!live) continue;
+      for (const k of ['ok', 'back', 'pause', 'up', 'down', 'left', 'right']) if (now[k] && !prev[k]) { inp.now.add(k); inp.now.add('any'); }
+      if ((now.fire && !prev.fire) || (now.weapon && !prev.weapon)) inp.now.add('any');
+      if (dx || dy) { const m = Math.hypot(dx, dy); pad.x = dx / m; pad.y = dy / m; } else { pad.x = lx; pad.y = ly; }
+      if (rl >= PAD.aim) pad.aim = { x: rx / rl, y: ry / rl };
+      pad.fire = now.fire; pad.weapon = now.weapon && !prev.weapon;
+    }
+    pads.sort((a, b) => a.index - b.index);
+  }
+  // The pad player p (0, 1) plays, or null. One player: every pad is theirs (the one in use). Two players: one pad is
+  // the second player's (the first has the keys and the mouse); of two, the first player's and the second's.
+  function padFor(p, two) {
+    if (!pads.length) return null;
+    if (two) return pads.length >= 2 ? pads[p] || null : p === 1 ? pads[0] : null;
+    if (p !== 0) return null;
+    if (pads.length === 1) return pads[0];
+    const m = { index: -1, x: 0, y: 0, aim: null, fire: false, weapon: false };
+    for (const q of pads) {
+      if (Math.hypot(q.x, q.y) > Math.hypot(m.x, m.y)) { m.x = q.x; m.y = q.y; }
+      m.aim = m.aim || q.aim; m.fire = m.fire || q.fire; m.weapon = m.weapon || q.weapon;
+    }
+    return m;
+  }
   GS.input = {
     pressed: btn => inp.now.has(btn),
     pointer,
@@ -1878,6 +1961,32 @@
     },
     get stick() { const t = inp.stickT; if (t.x || t.y) return { x: t.x, y: t.y }; return keyStick(); },
     get fire() { return heldBtn('fire'); },
+    // What player p (0, 1) of n (1, 2) holds in a match this frame. x, y: the way to walk (the touch stick, the keys,
+    // else the pad); fire; aim: the way the pad's right stick points ({ x, y }) or null; mouse: the mouse button is
+    // down (the mouse aims); pad: a pad is in this player's hands.
+    control(p, n) {
+      const two = n === 2, pad = padFor(p, two);
+      let x = 0, y = 0, fire = false, mouse = false;
+      if (p === 0) {
+        const t = inp.stickT, k = t.x || t.y ? t : keyDir(two ? KEYS_P1 : KEYS_ALL);
+        x = k.x; y = k.y;
+        mouse = inp.mouseFire;
+        fire = mouse || inp.virt.has('fire') || heldKey(FIRE_P1);
+      } else if (two) {
+        const k = keyDir(KEYS_P2);
+        x = k.x; y = k.y;
+        fire = heldKey(FIRE_P2);
+      }
+      if (pad && !x && !y) { x = pad.x; y = pad.y; }
+      return { x, y, fire: fire || !!(pad && pad.fire), aim: pad ? pad.aim : null, mouse, pad: !!pad };
+    },
+    // true in the frame player p (0, 1) of n pressed their weapon button
+    weaponPressed(p, n) {
+      const pad = padFor(p, n === 2);
+      return (p === 0 ? inp.now.has('weapon') : n === 2 && inp.now.has('weapon2')) || !!(pad && pad.weapon);
+    },
+    get padCount() { return pads.length; },   // the pads in hand
+    get keysUsed() { return inp.keysUsed; },  // a key was pressed on this page (there is a keyboard)
     aimOrigin: { x: 128, y: 111 },
     get aim() {
       if (pointer.type === 'mouse' && pointer.x >= 0) return { x: pointer.x, y: pointer.y, mode: 'mouse' };
@@ -1896,6 +2005,7 @@
     pointer.justDown = inp.pend2.justDown; pointer.justUp = inp.pend2.justUp; pointer.moved = inp.pend2.moved;
     inp.pend2.justDown = inp.pend2.justUp = inp.pend2.moved = false;
     const k = keyStick(); if (k.x || k.y) { const m = Math.hypot(k.x, k.y); inp.lastDir.x = k.x / m; inp.lastDir.y = k.y / m; }
+    readPads();
   }
   function inputEnd() { inp.now = new Set(); pointer.justDown = pointer.justUp = pointer.moved = false; }
   // the modal layers (manual, 設定, the start screen) keep the keys: the game under them gets none
@@ -1909,7 +2019,7 @@
       const map = KEYMAP[e.code];
       if (map) e.preventDefault();
       if (e.repeat) return;
-      inp.keys.add(e.code);
+      inp.keys.add(e.code); inp.keysUsed = true;
       if (map) map.forEach(b => inp.pend.add(b));
       if (!/^(Shift|Control|Alt|Meta|Tab|CapsLock|F\d+|Unidentified)/.test(e.key)) inp.pend.add('any');
     });

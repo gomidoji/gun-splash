@@ -9,6 +9,9 @@ export const CONFIG = Object.freeze({
   flinchDuration: .2, fireLockDuration: .1, flinchImmunity: .6, flinchSpeed: .8,
   speed: 174, radius: 14, bulletSpeed: 470,
 });
+// Two players (new Game(seed, stage, 2)): actors 0 and 1 are both played, on one shared screen, so neither walks
+// further from the other along x or y than that screen shows (world px).
+export const COOP = Object.freeze({ leashX: 696, leashY: 381 });
 // Arena edges: actors keep WALK_MARGIN plus their radius inside the frame; shots end BULLET_MARGIN inside it.
 const WALK_MARGIN = 30;
 const BULLET_MARGIN = 28;
@@ -431,8 +434,10 @@ function nextWaypoint(start, target, nav, obstacles) {
 export class Game {
   // new Game(seed) without a stage id is the stage-less test layout (OBSTACLES, PUDDLES, default taps, no AI
   // profile, no terrain planner) that most tests use. The app always passes a stage id.
-  constructor(seed = 1, stageId = null) { this.seed = seed; this.reset(seed, stageId); }
-  reset(seed = this.seed, stageId = this.stage?.id ?? null) {
+  // players: 1, or 2 (co-op: actors 0 and 1 are played, see COOP).
+  constructor(seed = 1, stageId = null, players = 1) { this.seed = seed; this.reset(seed, stageId, players); }
+  reset(seed = this.seed, stageId = this.stage?.id ?? null, players = this.players ?? 1) {
+    this.players = players === 2 ? 2 : 1;
     this.stage = stageById(stageId);
     this.aiProfile = this.stage ? AI_LEVELS[this.stage.difficulty] : null;
     // solid: the walls that never break. Sand blocks stand among the obstacles (walking, shots, sight) until they
@@ -469,14 +474,16 @@ export class Game {
     }));
     // Each orange actor starts where its blue counterpart (same role) would be after the stages' 180° rotation, so
     // the role that goes for water first (role 1) is as near to its team's water as the other team's on every map.
+    // (A second player stands in for that role's bot: what it does first is up to the player.)
+    const names = this.players === 2 ? ['1P', '2P', 'ミオ', 'カイ', 'レン', 'ナギ'] : ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'];
     this.actors = Array.from({ length: 6 }, (_, id) => {
-      const team = id < 3 ? 0 : 1, role = id % 3;
-      return { obstacles: this.obstacles, id, team, role, human: id === 0, name: ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'][id],
+      const team = id < 3 ? 0 : 1, role = id % 3, human = id < this.players;
+      return { obstacles: this.obstacles, id, team, role, human, name: names[id],
         x: team ? 1092 : 108, y: (team ? [360, 418, 302] : [360, 302, 418])[role], vx: 0, vy: 0, aim: team ? Math.PI : 0,
         hp: CONFIG.health, water: CONFIG.initialWater, alive: true, cooldown: 0,
         firing: false, lastShotWeak: false, lastShotWeapon: 'normal', weapon: 'normal', weaponCooldowns: { normal: 0, splash: 0, long: 0 }, puddleId: null, slowFactor: 1,
         flinch: 0, fireLock: 0, flinchGuard: 0, recoil: 0, recoilAim: 0, charge: 0, chargeAim: 0, tapId: null,
-        ai: { refill: role === 1, goal: null, think: 0, waypoint: null, pathTime: 0, avoidSupplyUntil: 0, lastHp: CONFIG.health, mode: 'objective', duty: 'advance', aimTime: 0, aimTarget: null, aimAngle: 0, longEscape: null, phase: this.random() * Math.PI * 2 },
+        ai: { refill: role === 1 && !human, goal: null, think: 0, waypoint: null, pathTime: 0, avoidSupplyUntil: 0, lastHp: CONFIG.health, mode: 'objective', duty: 'advance', aimTime: 0, aimTarget: null, aimAngle: 0, longEscape: null, phase: this.random() * Math.PI * 2 },
         buffs: { dash: 0, nozzle: 0, coat: 0, endless: 0 },   // seconds left of each item effect
         stats: { shots: 0, weakShots: 0, hits: 0, kills: 0, refilled: 0, capture: 0 } };
     });
@@ -1372,18 +1379,31 @@ export class Game {
     }
     a.charge = Math.min(CONFIG.longChargeDuration, a.charge + dt); a.aim = a.chargeAim;
   }
+  // The other player while both stand (two players), else null: a.x and a.y stay within COOP's leash of it.
+  leashMate(a) {
+    if (this.players !== 2 || !a.human || a.id > 1) return null;
+    const b = this.actors[1 - a.id];
+    return b.human && b.alive ? b : null;
+  }
+  // A step never takes a player further out of the leash (one already out of it may stand, or come back).
   move(a, dx, dy) {
-    const nx = clamp(a.x + dx, WALK_MARGIN + CONFIG.radius, CONFIG.width - WALK_MARGIN - CONFIG.radius);
+    const mate = this.leashMate(a);
+    let nx = clamp(a.x + dx, WALK_MARGIN + CONFIG.radius, CONFIG.width - WALK_MARGIN - CONFIG.radius);
+    if (mate) nx = clamp(nx, Math.min(a.x, mate.x - COOP.leashX), Math.max(a.x, mate.x + COOP.leashX));
     if (this.validPosition(nx, a.y)) a.x = nx;
-    const ny = clamp(a.y + dy, WALK_MARGIN + CONFIG.radius, CONFIG.height - WALK_MARGIN - CONFIG.radius);
+    let ny = clamp(a.y + dy, WALK_MARGIN + CONFIG.radius, CONFIG.height - WALK_MARGIN - CONFIG.radius);
+    if (mate) ny = clamp(ny, Math.min(a.y, mate.y - COOP.leashY), Math.max(a.y, mate.y + COOP.leashY));
     if (this.validPosition(a.x, ny)) a.y = ny;
   }
+  // input: the player's control { x, y, aim, shoot }; with two players, an array of them in actor order (a control
+  // alone is the first player's).
   update(dt, input = {}) {
-    // Autopilot (title demo / testing): actor 0 is a bot for this step, judged exactly like the others.
+    // Autopilot (title demo / testing): every played actor is a bot for this step, judged exactly like the others.
     // Additive only: with autopilot unset every rule below runs unchanged.
-    if (this.autopilot && this.actors[0].human) {
-      this.actors[0].human = false;
-      try { return this.update(dt, input); } finally { this.actors[0].human = true; }
+    if (this.autopilot && this.actors.some(a => a.human)) {
+      const played = this.actors.filter(a => a.human);
+      for (const a of played) a.human = false;
+      try { return this.update(dt, input); } finally { for (const a of played) a.human = true; }
     }
     if (this.state !== 'playing' || !Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(dt, .05);
@@ -1426,9 +1446,13 @@ export class Game {
       a.flinchGuard = Math.max(0, a.flinchGuard - dt);
       for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] = Math.max(0, a.buffs[k] - dt);
     }
-    // the player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
-    const controls = live.map(a => a.human ? { x: finite(input.x), y: finite(input.y), aim: Number.isFinite(input.aim) ? input.aim : a.aim, shoot: !!input.shoot }
-      : this.botControl(a, dt));
+    // a player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
+    const inputs = Array.isArray(input) ? input : [input], players = this.actors.filter(a => a.human);
+    const controls = live.map(a => {
+      if (!a.human) return this.botControl(a, dt);
+      const i = inputs[players.indexOf(a)] || {};
+      return { x: finite(i.x), y: finite(i.y), aim: Number.isFinite(i.aim) ? i.aim : a.aim, shoot: !!i.shoot };
+    });
     live.forEach((a, i) => {
       const control = controls[i];
       const tap = Math.hypot(control.x, control.y) < 1e-8 ? this.tapInReach(a) : null;

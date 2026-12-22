@@ -365,7 +365,7 @@
     if (sT >= 40) GS.banner(L.hud, 'GUN SPLASH', 48, 92, { set: 'H0' });
     // catch: H1 on the dusk sky + skyline is low-contrast, so it gets a full 1px ink outline (as on result p1)
     if (sT >= 48) GS.text16(L.hud, '3VS3 水たまりの こうぼう', 32, 112, { set: 'H1', style: 'outline' });
-    if (sT >= 56) GS.text8(L.hud, '©199X GUN SPLASH PROJECT', 32, 192, { set: 'HL' });
+    if (sT >= 56 && !o.menu) GS.text8(L.hud, '©199X GUN SPLASH PROJECT', 32, 192, { set: 'HL' });   // (the menu's window takes its place)
     if (o.push) {
       const touch = isTouchUI();
       GS.text8(L.hud, touch ? PUSH_TOUCH : PUSH_PC, touch ? 64 : 72, 152, { set: 'H0' });
@@ -643,13 +643,19 @@
   // =====================================================================
   // menu
   // =====================================================================
+  // ふたりで あそぶ: two players on one screen (live: GS.app.players), the same stage select
   const MENU_ITEMS = [
     { id: 'start', label: 'ゲームスタート', x: 80, y: 136, cx: 64 },
-    { id: 'manual', label: 'せつめいしょ', x: 80, y: 152, cx: 64 },
-    { id: 'option', label: 'オプション', x: 80, y: 168, cx: 64 },
+    { id: 'start2', label: 'ふたりで あそぶ', x: 80, y: 152, cx: 64 },
+    { id: 'manual', label: 'せつめいしょ', x: 80, y: 168, cx: 64 },
+    { id: 'option', label: 'オプション', x: 80, y: 184, cx: 64 },
   ];
-  const MENU_WIN = [56, 128, 152, 64];
-  function newMenu(index) { return GS.menu({ items: MENU_ITEMS.map(o => Object.assign({}, o)), index: index || 0 }); }
+  const MENU_WIN = [56, 128, 152, 80];
+  // Two players need keys or pads: on a touch screen their item stays grey until a key or a pad is used.
+  const twoOk = () => !isTouchUI() || GS.input.keysUsed || GS.input.padCount > 0;
+  function syncTwo(m) { const it = m.items.find(i => i.id === 'start2' || i.id === 'play2'); if (it) it.disabled = !twoOk(); return m; }
+  const twoPlayers = () => live() && GS.app.players === 2;
+  function newMenu(index) { return syncTwo(GS.menu({ items: MENU_ITEMS.map(o => Object.assign({}, o)), index: index || 0 })); }
   function drawMenuWin(L, m, t, open) {
     GS.win(L.hud, MENU_WIN[0], MENU_WIN[1], MENU_WIN[2], MENU_WIN[3], { open });
     if (open >= 1) m.draw(L.hud, t);
@@ -866,13 +872,15 @@
     const st = stageAt(n); if (!st) return;
     drawCard(L, st, f, locked ? unlockHint(n) : ruleLine(), { locked, secret: locked && st.special, unveil, mosaic });
     GS.text8(L.hud, '◀ ' + n + '/' + stageCount() + ' ▶', 128, 200, { align: 'center' });
+    if (twoPlayers()) GS.text8(L.hud, '2 PLAYERS', 248, 200, { set: 'H8', align: 'right' });   // ふたりで あそぶ
   }
-  // The lab card (?lab=<id>): that stage alone, あそぶ and せつめいしょ in place of the page number.
+  // The lab card (?lab=<id>): that stage alone, あそぶ (2Pで: two players) and せつめいしょ in place of the page number.
   const LAB_ITEMS = [
-    { id: 'play', label: 'あそぶ', x: 64, y: 200, cx: 48 },
-    { id: 'manual', label: 'せつめいしょ', x: 136, y: 200, cx: 120 },
+    { id: 'play', label: 'あそぶ', x: 24, y: 200, cx: 8 },
+    { id: 'play2', label: '2Pで', deckLabel: 'ふたりで あそぶ', x: 92, y: 200, cx: 76 },
+    { id: 'manual', label: 'せつめいしょ', x: 148, y: 200, cx: 132 },
   ];
-  function newLabMenu() { return GS.menu({ items: LAB_ITEMS.map(o => Object.assign({}, o)), cols: 2 }); }
+  function newLabMenu() { return syncTwo(GS.menu({ items: LAB_ITEMS.map(o => Object.assign({}, o)), cols: 3 })); }
   // live: the page's lab stage (GS.app.labStage); mock and stills: the first one
   function labStage() {
     const all = GS.LAB_STAGES || [], id = live() ? GS.app.labStage : null;
@@ -968,14 +976,14 @@
   function sayStage(n) {
     const st = stageAt(n); if (!st) return;
     const secret = st.special && stageLocked(n);
-    GS.shell.say((st.special ? 'スペシャルステージ ' : 'ステージ' + st.no + '／' + stageCount() + ' ') + (secret ? 'ひみつ' : st.name) + ' レベル ' + st.levelRom + (stageLocked(n) ? ' ' + lockedSay(n) : '') + ' CPUの つよさ ' + st.cpu + '／' + STARS + (secret ? '' : ' ' + st.descRom.join(' ')), { sub: false });
+    GS.shell.say((twoPlayers() ? 'ふたりで あそぶ ' : '') + (st.special ? 'スペシャルステージ ' : 'ステージ' + st.no + '／' + stageCount() + ' ') + (secret ? 'ひみつ' : st.name) + ' レベル ' + st.levelRom + (stageLocked(n) ? ' ' + lockedSay(n) : '') + ' CPUの つよさ ' + st.cpu + '／' + STARS + (secret ? '' : ' ' + st.descRom.join(' ')), { sub: false });
   }
   // BGM: from the top (also with おんがく OFF, until the next screen); SE: one shot
   function playTest() {
     if (testIdx < BGM_N) { const tr = bgmTrack(testIdx); if (tr && GS.bgm) GS.bgm.play(tr.id); return; }
     GS.sfx(sfxList()[testIdx - BGM_N]);
   }
-  function optionBack() { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, index: 2 })); }
+  function optionBack() { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, index: 3 })); }
 
   const def = {
     title: 'タイトル',
@@ -1080,8 +1088,11 @@
           glintClock++;
           if (S.closeT != null) { if (t - S.closeT >= 6) GS.go('title', 'title', { complete: true, noFade: true, keepGlint: true }); return; }
           if (S.busy || t < S.openT + 6) return;
-          const id = S.m.update(input);
-          if (id === 'start') { GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(), { fade: true })); }
+          const id = syncTwo(S.m).update(input);
+          if (id === 'start' || id === 'start2') {
+            if (live()) GS.app.players = id === 'start2' ? 2 : 1;   // how many play the rounds from here
+            GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(), { fade: true }));
+          }
           else if (id === 'manual') openManual();
           else if (id === 'option') { GS.sfx('ok'); fadeThen(16, () => GS.go('title', 'option', { fade: true })); }
           else if (input.pressed('back')) { GS.sfx('back'); S.closeT = t; S.busy = true; }
@@ -1133,8 +1144,11 @@
         }
         case 'lab': {
           if (stepSortie() || S.busy) return;
-          const id = S.m.update(input);
-          if (id === 'play' || input.hit(14, 34, 124, 76) === 'tap') sortie();
+          const id = syncTwo(S.m).update(input);
+          if (id === 'play' || id === 'play2' || input.hit(14, 34, 124, 76) === 'tap') {
+            if (live()) GS.app.players = id === 'play2' ? 2 : 1;
+            sortie();
+          }
           else if (id === 'manual') openManual();
           else if (input.pressed('back')) { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true })); }
           return;
@@ -1155,7 +1169,8 @@
             return;
           }
           if (input.pressed('ok') || input.hit(14, 34, 124, 76) === 'tap') { sortie(); return; }
-          if (input.pressed('back')) { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true })); }
+          // (back to the row they came from)
+          if (input.pressed('back')) { const index = twoPlayers() ? 1 : 0; GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, index })); }
         }
       }
     },
@@ -1172,7 +1187,7 @@
           return;
         }
         case 'menu': {
-          drawTitleScene(L, 9999, f, { push: false, glint: glintOf() });
+          drawTitleScene(L, 9999, f, { push: false, glint: glintOf(), menu: true });
           const open = S.closeT != null ? 1 - GS.step(t, S.closeT, 6) : GS.step(t, S.openT, 6);
           drawMenuWin(L, S.m, t, open);
           return;
@@ -1190,7 +1205,7 @@
         case 'boot': drawBoot(L, 120); return;   // past the drop (t < 60) and its ripples (t < 108)
         case 'opening': drawOpening(L, OP.len - 30); return; // caption 4: the camera has stopped, the zone in the middle
         case 'title': drawTitleScene(L, 9999, 0, { push: true }); return;
-        case 'menu': drawTitleScene(L, 9999, 0, { push: false }); drawMenuWin(L, newMenu(0), 0, 1); return;
+        case 'menu': drawTitleScene(L, 9999, 0, { push: false, menu: true }); drawMenuWin(L, newMenu(0), 0, 1); return;
         case 'option': { // default values of the sound test (BGM 01 and its name), whatever the live screen shows
           const keep = testIdx; testIdx = 0;
           try { drawOption(L, newOptMenu(0), 0, 0); } finally { testIdx = keep; }

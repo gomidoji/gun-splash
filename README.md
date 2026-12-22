@@ -57,6 +57,21 @@ npm run build    # play.html ができます
 | ポーズ | Esc／P | ［ポーズ］ボタン |
 | すぐやりなおし | R | ポーズメニュー |
 
+PCでは、F／スペースでも撃てます（マウスを使わないときは、移動の向きへ撃ちます）。ゲームパッドでも遊べます（左スティック／十字キー：移動、右スティック：ねらう、A／RB／RT：うつ、X／Y／LB／LT：武器、START：ポーズ）。
+
+### ふたりで あそぶ（2人プレイ）
+
+タイトルの「ふたりで あそぶ」をえらぶと、1つの画面で2人いっしょに遊べます（1P＋2P＋仲間のBOT1体 対 BOT3体）。2人は、同じ画面に入る距離までしか離れられません。
+
+| | 1P | 2P |
+|---|---|---|
+| 移動 | WASD | 矢印キー |
+| ねらう | マウス | 移動の向き（自動で照準補正） |
+| うつ | 左クリック／F／スペース | Enter |
+| 武器を切り替え | E／右クリック | / |
+
+ゲームパッドは、1つなら2Pが、2つなら1Pと2Pが使います。キーボードかゲームパッドが必要です（タッチ操作だけでは遊べません）。
+
 ## 開発
 
 依存パッケージはありません。`src/` がゲーム本体で、ビルドせずにそのまま静的配信できます（`src/index.html` から始まります）。パッケージを 3D でながめるページ（`src/box.html`）だけは three.js を使い、npm で公開されているファイルをそのまま `src/vendor/three/` に同梱しています（版とハッシュは `src/vendor/three/SOURCE.txt`）。
@@ -209,6 +224,21 @@ It is made for recent versions of Chrome, Edge, Safari and Firefox. Sound starts
 | Switch weapon | E / right click | The [ぶき] (weapon) button |
 | Pause | Esc / P | The [ポーズ] (pause) button |
 | Restart at once | R | Pause menu |
+
+On a PC, F or Space also shoots (without the mouse, you shoot the way you move). A gamepad works too (left stick / d-pad: move, right stick: aim, A / RB / RT: shoot, X / Y / LB / LT: weapon, START: pause).
+
+### Two players
+
+Pick [ふたりで あそぶ] (play together) on the title menu to play with two players on one screen (1P + 2P + one bot ally against three bots). The two players cannot move further apart than one screen shows.
+
+| | 1P | 2P |
+|---|---|---|
+| Move | WASD | Arrow keys |
+| Aim | Mouse | Your movement direction (with aim assist) |
+| Shoot | Left click / F / Space | Enter |
+| Switch weapon | E / right click | / |
+
+With one gamepad, 2P uses it; with two, 1P and 2P do. Two players need a keyboard or gamepads (touch alone is not enough).
 
 ### Development
 
