@@ -218,7 +218,7 @@
   // =====================================================================
   // effects and time helpers
   // =====================================================================
-  function defaultFx() { return { bright: 15, mosaic: 1, iris: null, wave: null, dim: false, dimTarget: 'bgobj', flash: 0, shake: [0, 0] }; }
+  function defaultFx() { return { bright: 15, mosaic: 1, iris: null, wave: null, dim: false, dimTarget: 'bgobj', dimRows: null, flash: 0, shake: [0, 0] }; }
   GS.fx = defaultFx();
   function resetFx() { Object.assign(GS.fx, defaultFx()); shakeT = 0; }
 
@@ -739,8 +739,9 @@
     if (h > 1) c.fillRect(x + k, y + h - 1, w - 2 * k, 1);
     if (h > 2) { c.fillRect(x, y + 1, 1, h - 2); c.fillRect(x + w - 1, y + 1, 1, h - 2); }
   }
-  // The stage description window (title.js) is deliberately off the 8px grid: exempt from the DEBUG grid check.
-  const WIN_SPEC_OFFGRID = new Set(['8,116,240,60']);
+  // The stage description window (title.js) and the versus message bar (play.js) are deliberately off the 8px grid:
+  // exempt from the DEBUG grid check.
+  const WIN_SPEC_OFFGRID = new Set(['8,116,240,60', '8,100,240,24']);
   GS.win = function (c, x, y, w, h, opts) {
     opts = opts || {};
     const fill = opts.fill || 'solid', tone = opts.tone || 'std', open = opts.open == null ? 1 : opts.open;
@@ -1795,7 +1796,8 @@
     else GS.circle(c, cx, cy, r, cl);
   };
   // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink}], pumps:[{level, operating}],
-  //   zone, actors:[{x,y,team,self,col,alive,charging}], cam:{x,y} (1/3-scale camera)}; col: a self's own colour
+  //   zone, actors:[{x,y,team,self,col,alive,charging}], cam:{x,y} (1/3-scale camera)}; col: a self's own colour.
+  //   Versus: views:[{x,y,h,col}] in place of cam, a camera and the rows it shows per player (either team's charge blinks)
   GS.radar = function (c, x, y, snap, frame) {
     snap = snap || {}; frame = frame || 0; x = R(x); y = R(y);
     const st = GS.stage(snap.stage || 'tutorial'); if (!st) return;
@@ -1826,15 +1828,15 @@
       const team = a.team === 1 || a.team === 'orange' ? 'orange' : 'blue';
       let cc = PAL[team];
       if (a.self) cc = GS.blink(frame, 16, 16) ? PAL.white : a.col ? col(a.col) : PAL.blue;
-      else if (a.charging && team === 'orange') cc = GS.alt(frame, 10) ? PAL.white : PAL.orange;
+      else if (a.charging && (snap.views || team === 'orange')) cc = GS.alt(frame, 10) ? PAL.white : PAL[team];
       c.fillStyle = cc; c.fillRect(x + R(a.x / 30) - 1, y + R(a.y / 30) - 1, 2, 2);
     });
-    if (snap.cam) {
-      const vx = x + R(snap.cam.x / 10), vy = y + R(snap.cam.y / 10), vw = 26, vh = 16; c.fillStyle = PAL.gray;
+    (snap.views || (snap.cam ? [{ x: snap.cam.x, y: snap.cam.y, h: 160, col: 'gray' }] : [])).forEach(v => {
+      const vx = x + R(v.x / 10), vy = y + R(v.y / 10), vw = 26, vh = R(v.h / 10); c.fillStyle = col(v.col);
       [[vx, vy, 1, 1], [vx + vw - 1, vy, -1, 1], [vx, vy + vh - 1, 1, -1], [vx + vw - 1, vy + vh - 1, -1, -1]].forEach(([qx, qy, sx, sy]) => {
         c.fillRect(qx, qy, 1, 1); c.fillRect(qx + sx, qy, 1, 1); c.fillRect(qx, qy + sy, 1, 1);
       });
-    }
+    });
     c.restore();
   };
   // ROM water tile (32x32) used by the shell wallpaper "すいめん".
@@ -1963,14 +1965,14 @@
     get fire() { return heldBtn('fire'); },
     // What player p (0, 1) of n (1, 2) holds in a match this frame. x, y: the way to walk (the touch stick, the keys,
     // else the pad); fire; aim: the way the pad's right stick points ({ x, y }) or null; mouse: the mouse button is
-    // down (the mouse aims); pad: a pad is in this player's hands.
-    control(p, n) {
+    // down (the mouse aims); pad: a pad is in this player's hands. noMouse: the mouse plays no part (versus).
+    control(p, n, noMouse) {
       const two = n === 2, pad = padFor(p, two);
       let x = 0, y = 0, fire = false, mouse = false;
       if (p === 0) {
         const t = inp.stickT, k = t.x || t.y ? t : keyDir(two ? KEYS_P1 : KEYS_ALL);
         x = k.x; y = k.y;
-        mouse = inp.mouseFire;
+        mouse = !noMouse && inp.mouseFire;
         fire = mouse || inp.virt.has('fire') || heldKey(FIRE_P1);
       } else if (two) {
         const k = keyDir(KEYS_P2);
@@ -1980,10 +1982,10 @@
       if (pad && !x && !y) { x = pad.x; y = pad.y; }
       return { x, y, fire: fire || !!(pad && pad.fire), aim: pad ? pad.aim : null, mouse, pad: !!pad };
     },
-    // true in the frame player p (0, 1) of n pressed their weapon button
-    weaponPressed(p, n) {
+    // true in the frame player p (0, 1) of n pressed their weapon button (noMouse: a right click is none)
+    weaponPressed(p, n, noMouse) {
       const pad = padFor(p, n === 2);
-      return (p === 0 ? inp.now.has('weapon') : n === 2 && inp.now.has('weapon2')) || !!(pad && pad.weapon);
+      return (p === 0 ? inp.now.has('weapon') && !(noMouse && inp.now.has('rightClick')) : n === 2 && inp.now.has('weapon2')) || !!(pad && pad.weapon);
     },
     get padCount() { return pads.length; },   // the pads in hand
     get keysUsed() { return inp.keysUsed; },  // a key was pressed on this page (there is a keyboard)
@@ -2037,7 +2039,7 @@
     window.addEventListener('pointerdown', e => {
       mapP(e);
       if (inputBlocked() || e.target !== cv || !pointer.inside) return;
-      if (e.button === 2) { inp.pend.add('weapon'); inp.pend.add('any'); return; }
+      if (e.button === 2) { inp.pend.add('weapon'); inp.pend.add('rightClick'); inp.pend.add('any'); return; }
       if (e.button !== 0) return;
       pointer.down = true; inp.pend2.justDown = true; inp.pend.add('any');
       if (pointer.type === 'mouse') inp.mouseFire = true;
@@ -2098,7 +2100,7 @@
       { w: 'tri', f: 110, f1: 45, d: 12, at: 9, g: 1.2 }],
     sprout: [{ w: 'tri', f: 660, f1: 990, d: 5, g: 0.4 }, { w: 'tri', f: 990, f1: 1320, d: 6, at: 5, g: 0.35 }, { w: 'noise', d: 6, lp: 3000, at: 4, g: 0.15 }],
     // the gate lab stage: the wooden clappers (拍子木) in place of the capture chime as the gate changes hands, rising
-    // when BLUE takes it and falling when ORANGE does, like the chime
+    // when BLUE takes it and falling when ORANGE does, like the chime (in versus rising for either)
     clack: [{ w: 'noise', d: 2, lp: 5200, g: 0.7 }, { w: 'tri', f: 1320, f1: 1180, d: 3, g: 0.9 },
       { w: 'noise', d: 2, lp: 5200, at: 10, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 4, at: 10, g: 0.9 }],
     clackEnemy: [{ w: 'noise', d: 2, lp: 5200, g: 0.7 }, { w: 'tri', f: 1760, f1: 1580, d: 3, g: 0.9 },
@@ -2196,7 +2198,7 @@
   // shell bridge (shell.js overrides these; manual.html loads no shell and keeps the no-ops)
   // =====================================================================
   GS.shell = Object.assign({
-    setDeck() {}, say() {}, openManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {},
+    setDeck() {}, say() {}, openManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {}, syncLegend() {},
   }, GS.shell || {});
 
   // =====================================================================
@@ -2297,9 +2299,10 @@
     out.globalAlpha = 1; out.globalCompositeOperation = 'source-over'; out.imageSmoothingEnabled = false;
     out.drawImage(bgBuf, 0, 0);
     const dimA = fx.dim === true ? 0.5 : typeof fx.dim === 'number' ? 0.5 * GS.clamp(fx.dim, 0, 1) : 0;
-    if (dimA && fx.dimTarget === 'bg') { out.fillStyle = 'rgba(0,0,0,' + dimA + ')'; out.fillRect(0, 0, W, H); }
+    const dimmed = () => { const [y0, y1] = fx.dimRows || [0, H - 1]; out.fillStyle = 'rgba(0,0,0,' + dimA + ')'; out.fillRect(0, y0, W, y1 - y0 + 1); };
+    if (dimA && fx.dimTarget === 'bg') dimmed();
     out.drawImage(layerCanvas.obj, sx, sy);
-    if (dimA && fx.dimTarget !== 'bg') { out.fillStyle = 'rgba(0,0,0,' + dimA + ')'; out.fillRect(0, 0, W, H); }
+    if (dimA && fx.dimTarget !== 'bg') dimmed();
     out.drawImage(layerCanvas.hud, 0, 0);
     if (fx.iris) {
       const ix = R(fx.iris.x), iy = R(fx.iris.y), r = Math.max(0, R(fx.iris.r));

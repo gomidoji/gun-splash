@@ -24,6 +24,7 @@ const SEED = query.has('seed') && Number.isFinite(+query.get('seed')) ? Math.tru
 const AUTO = query.get('auto') === '1';   // ?auto=1: actor 0 is a bot too (needs game.autopilot, see resetGame)
 const newSeed = () => (SEED != null ? SEED : Math.floor(Math.random() * 1e8));
 const PLAYERS = query.get('players') === '2' ? 2 : 1;   // ?players=2: rounds start with two players (as the menu's ふたりで あそぶ)
+const VERSUS = PLAYERS === 2 && query.get('vs') === '1';   // ?players=2&vs=1: the two as opponents (たいせん), not co-op
 
 const STAGE_IDS = STAGES.map(s => s.id);
 const stageNo = id => Math.max(1, STAGE_IDS.indexOf(id) + 1);          // 1..5 (title states stage1..stage5)
@@ -48,7 +49,10 @@ let opened = GS.loadProgress(STAGE_IDS.length);   // open stages
 let openedNow = null;    // the stage this round's win opened (the result says so)
 let newStage = null;     // the same, until the stage select first opens on it
 let unveil = null;       // the special stage, once opened, until the stage select has shown it (its static clears)
-const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened);
+// Versus has no progress of its own: while the next round is one (app.players 2 and app.versus), every regular stage
+// is open; the special stage only as the saved progress has it.
+const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened
+  || (app.players === 2 && !!app.versus && !STAGES[stageNo(id) - 1].special));
 const saveProgress = () => GS.savePrefs(GS.PROGRESS_KEY, { opened });
 function openAfter(id) {
   // stageNo reads any other id as stage 1: a lab stage must never open the next stage
@@ -63,10 +67,11 @@ const aimAssists = [new AimAssist(), new AimAssist()];   // one per player
 let demoStage = -1;
 let lastRegular = 'tutorial';   // the regular stage the stage select opens on while the lab stage is selected (ゲームスタート)
 
-// Fresh match on the given stage, for app.players players (the title demo: one). autopilot: the players' actors are
-// driven by botControl too (demo / ?auto=1; see tests/autopilot.test.mjs).
+// Fresh match on the given stage, for app.players players, two of them as opponents with app.versus (the title demo:
+// one player). autopilot: the players' actors are driven by botControl too (demo / ?auto=1; see
+// tests/autopilot.test.mjs).
 function resetGame(stageId, autopilot) {
-  game.reset(newSeed(), stageId, app.demo ? 1 : app.players);
+  game.reset(newSeed(), stageId, app.demo ? 1 : app.players, !app.demo && app.versus);
   game.autopilot = !!autopilot;
   for (const a of aimAssists) a.reset();
   app.countdown = -1;
@@ -93,11 +98,14 @@ const app = {
   rules,                        // game.mjs module namespace: CONFIG, STAGES, WEAPONS, ZONE, OBSTACLES, puddleOutline, ...
   aimAssist: aimAssists[0],     // aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
   aimAssists,                   // every player's (two players: the second's too)
-  players: PLAYERS,             // 1, or 2 (co-op): how many play the next round (title.js sets it; game.players has the match's)
+  players: PLAYERS,             // 1, or 2: how many play the next round (title.js sets it; game.players has the match's)
+  versus: VERSUS,               // two players: the next round is a versus match, not co-op (game.versus has the match's)
   selectedStage: 'tutorial',    // 'tutorial' | 'lanes' | 'alleys' | 'maze' | 'special', or a lab stage's id
-  session: { record: [] },      // results of this run: 'win' | 'lose' | 'draw' (not saved)
+  // Results of this run (not saved). record: 'win' | 'lose' | 'draw' of each one-player or co-op round; vs: the versus
+  // rounds so far, those 1P won, those 2P won and the draws.
+  session: { record: [], vs: { p1: 0, p2: 0, draw: 0 } },
   round: 0,                     // ++ on every reset of the match (see resetGame)
-  recorded: false,              // session.record already has this round
+  recorded: false,              // session already has this round
   countdown: -1,                // seconds left in 3-2-1-GO, -1 = none. The play screen keeps it current.
   demo: false,                  // the current match is the title demo (actor 0 is a bot)
   auto: AUTO,
@@ -177,14 +185,19 @@ const app = {
   },
   openManual(page) { GS.shell.openManual(page); },
   // Store this round's outcome once (call when the decided match hands over to the result screen); a win may open
-  // the next stage, unless a bot played it (?auto=1: a link must not be able to change what is saved). Demo matches
-  // are never recorded. Returns 'win' | 'lose' | 'draw' | null.
+  // the next stage, unless a bot played it (?auto=1: a link must not be able to change what is saved). A versus round
+  // counts in session.vs only: it is not the one player's result, and it opens no stage. Demo matches are never
+  // recorded. Returns 'win' | 'lose' | 'draw' (blue's, so 1P's in versus) | null.
   recordResult() {
     if (game.state !== 'ended') return null;
     const r = outcome();
     if (!app.recorded && !app.demo) {
-      app.session.record.push(r); app.recorded = true;
-      if (r === 'win' && game.stage && !game.autopilot) openAfter(game.stage.id);
+      app.recorded = true;
+      if (game.versus) app.session.vs[r === 'win' ? 'p1' : r === 'lose' ? 'p2' : 'draw']++;
+      else {
+        app.session.record.push(r);
+        if (r === 'win' && game.stage && !game.autopilot) openAfter(game.stage.id);
+      }
     }
     return r;
   },
@@ -194,6 +207,7 @@ const app = {
     return {
       stage: { id: st ? st.id : null, name: st ? st.name : '', level: st ? st.level : '' },
       players: game.players,
+      versus: game.versus,
       winner: game.winner,
       reason: game.reason,
       time: game.time,
@@ -204,6 +218,7 @@ const app = {
       // initial = used + discarded + Σ water of the living + remaining (game.mjs conservation; dead actors hold 0)
       water: { used: game.usedWater, discarded: game.discardedWater, remaining: game.remainingWater(), initial: game.initialTotalWater },
       opened: openedNow,   // the stage id this win opened, or null
+      tally: { ...app.session.vs },   // versus: the rounds 1P won, 2P won and the draws (this one too, once recorded)
     };
   },
 };
@@ -258,7 +273,7 @@ window.mizutamari = Object.freeze({ snapshot: () => {
   const c = GS.current;
   const inPlay = c.id === 'play';
   return {
-    stage: game.stage?.id, difficulty: game.stage?.difficulty, lab: validLab(game.stage?.id), players: game.players,
+    stage: game.stage?.id, difficulty: game.stage?.difficulty, lab: validLab(game.stage?.id), players: game.players, versus: game.versus,
     state: game.state, paused: inPlay && (c.state === 'pause' || !!GS.state.manualOpen || !!GS.state.settingsOpen || !!GS.state.bootOpen),
     countdown: app.countdown, time: game.time, scores: [...game.scores], winner: game.winner, reason: game.reason,
     finaleEndsAt: game.finaleEndsAt, remainingTime: game.remainingTime(),

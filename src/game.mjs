@@ -9,8 +9,9 @@ export const CONFIG = Object.freeze({
   flinchDuration: .2, fireLockDuration: .1, flinchImmunity: .6, flinchSpeed: .8,
   speed: 174, radius: 14, bulletSpeed: 470,
 });
-// Two players (new Game(seed, stage, 2)): actors 0 and 1 are both played, on one shared screen, so neither walks
-// further from the other along x or y than that screen shows (world px).
+// Two players, co-op (new Game(seed, stage, 2)): actors 0 and 1 are both played, on one shared screen, so neither
+// walks further from the other along x or y than that screen shows (world px). Versus (new Game(seed, stage, 2,
+// true)) has no leash: the two play against each other, actors 0 and 3, and each has a view of its own.
 export const COOP = Object.freeze({ leashX: 696, leashY: 381 });
 // Arena edges: actors keep WALK_MARGIN plus their radius inside the frame; shots end BULLET_MARGIN inside it.
 const WALK_MARGIN = 30;
@@ -434,10 +435,12 @@ function nextWaypoint(start, target, nav, obstacles) {
 export class Game {
   // new Game(seed) without a stage id is the stage-less test layout (OBSTACLES, PUDDLES, default taps, no AI
   // profile, no terrain planner) that most tests use. The app always passes a stage id.
-  // players: 1, or 2 (co-op: actors 0 and 1 are played, see COOP).
-  constructor(seed = 1, stageId = null, players = 1) { this.seed = seed; this.reset(seed, stageId, players); }
-  reset(seed = this.seed, stageId = this.stage?.id ?? null, players = this.players ?? 1) {
+  // players: 1, or 2. Two players are co-op (actors 0 and 1 are played, see COOP) unless versus is set: then one
+  // plays on each team (actors 0 and 3, each with its team's other two as bots). One player is never versus.
+  constructor(seed = 1, stageId = null, players = 1, versus = false) { this.seed = seed; this.reset(seed, stageId, players, versus); }
+  reset(seed = this.seed, stageId = this.stage?.id ?? null, players = this.players ?? 1, versus = this.versus ?? false) {
     this.players = players === 2 ? 2 : 1;
+    this.versus = this.players === 2 && !!versus;
     this.stage = stageById(stageId);
     this.aiProfile = this.stage ? AI_LEVELS[this.stage.difficulty] : null;
     // solid: the walls that never break. Sand blocks stand among the obstacles (walking, shots, sight) until they
@@ -474,10 +477,13 @@ export class Game {
     }));
     // Each orange actor starts where its blue counterpart (same role) would be after the stages' 180° rotation, so
     // the role that goes for water first (role 1) is as near to its team's water as the other team's on every map.
-    // (A second player stands in for that role's bot: what it does first is up to the player.)
-    const names = this.players === 2 ? ['1P', '2P', 'ミオ', 'カイ', 'レン', 'ナギ'] : ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'];
+    // (Co-op's second player stands in for that role's bot: what it does first is up to the player. In versus the
+    // second player is orange's first actor, the first player's image, so both teams keep their role 1 bot.)
+    const played = this.versus ? [0, 3] : this.players === 2 ? [0, 1] : [0];   // in the order of their controls (update)
+    const names = this.versus ? ['1P', 'アオ', 'ミオ', '2P', 'レン', 'ナギ']
+      : this.players === 2 ? ['1P', '2P', 'ミオ', 'カイ', 'レン', 'ナギ'] : ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'];
     this.actors = Array.from({ length: 6 }, (_, id) => {
-      const team = id < 3 ? 0 : 1, role = id % 3, human = id < this.players;
+      const team = id < 3 ? 0 : 1, role = id % 3, human = played.includes(id);
       return { obstacles: this.obstacles, id, team, role, human, name: names[id],
         x: team ? 1092 : 108, y: (team ? [360, 418, 302] : [360, 302, 418])[role], vx: 0, vy: 0, aim: team ? Math.PI : 0,
         hp: CONFIG.health, water: CONFIG.initialWater, alive: true, cooldown: 0,
@@ -1293,8 +1299,9 @@ export class Game {
       // by role, so both teams keep the same rhythm (by id, the orange bots ran a fixed offset behind the blue ones)
       const firingWindow = (this.time + a.role * .31) % (profile.burst + profile.rest) < profile.burst;
       if (this.time < (ai.reactionUntil || 0) || (a.weapon !== 'long' && !firingWindow)) shoot = false;
-      // Let the player discover the water and join the first exchange before pressure arrives.
-      if (this.stage.difficulty === 0 && a.team === 1 && this.time < 4) {
+      // Let the player discover the water and join the first exchange before pressure arrives. (Not in versus: it
+      // would hold back the bots of one player's team only.)
+      if (this.stage.difficulty === 0 && a.team === 1 && !this.versus && this.time < 4) {
         mx *= .35;
         my *= .35;
         shoot = false;
@@ -1374,14 +1381,16 @@ export class Game {
     }
     if (a.charge <= 0) a.chargeAim = desiredAim;
     else if (a.charge < CONFIG.longChargeDuration - CONFIG.longLockDuration - 1e-8) {
-      const angle = Math.atan2(Math.sin(desiredAim - a.chargeAim), Math.cos(desiredAim - a.chargeAim));
+      let angle = Math.atan2(Math.sin(desiredAim - a.chargeAim), Math.cos(desiredAim - a.chargeAim));
+      // (versus: an exact half turn goes the same way round for both, each seen from their own side)
+      if (this.versus && a.team === 1 && Math.abs(angle) > Math.PI - 1e-9) angle = -angle;
       a.chargeAim += clamp(angle, -CONFIG.longTurnRate * dt, CONFIG.longTurnRate * dt);
     }
     a.charge = Math.min(CONFIG.longChargeDuration, a.charge + dt); a.aim = a.chargeAim;
   }
-  // The other player while both stand (two players), else null: a.x and a.y stay within COOP's leash of it.
+  // The other player while both stand (co-op), else null: a.x and a.y stay within COOP's leash of it.
   leashMate(a) {
-    if (this.players !== 2 || !a.human || a.id > 1) return null;
+    if (this.players !== 2 || this.versus || !a.human || a.id > 1) return null;
     const b = this.actors[1 - a.id];
     return b.human && b.alive ? b : null;
   }
@@ -1395,8 +1404,8 @@ export class Game {
     if (mate) ny = clamp(ny, Math.min(a.y, mate.y - COOP.leashY), Math.max(a.y, mate.y + COOP.leashY));
     if (this.validPosition(a.x, ny)) a.y = ny;
   }
-  // input: the player's control { x, y, aim, shoot }; with two players, an array of them in actor order (a control
-  // alone is the first player's).
+  // input: the player's control { x, y, aim, shoot }; with two players, an array of them in the order of their actors
+  // (co-op: actors 0 and 1; versus: actors 0 and 3). A control alone is the first player's.
   update(dt, input = {}) {
     // Autopilot (title demo / testing): every played actor is a bot for this step, judged exactly like the others.
     // Additive only: with autopilot unset every rule below runs unchanged.

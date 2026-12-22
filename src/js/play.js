@@ -10,6 +10,8 @@
  * In this file "live" always means the real match; the mock's field scenes are FIELD_STATES.
  *
  * Coordinates: world / 3 = map px (400x240). Screen = (mx - cam.x, my - cam.y + 32). Field rows y32-190.
+ * Versus (live, v.views): the field is drawn twice, 1P's view in rows y32-109 and 2P's in y113-190, each from its own
+ * camera (inView).
  * Layers: bg1 = ground (wet and dark in the rain), zone, pumps, sliding doors / bg2 = the sea (a tide), puddles, rain
  * rings (fx.wave rows 32-190) / obj = a tide's waves, rain, lightning marks, actors, shots, effects, bolts, aim, edge
  * marks, tide marks / hud = top band, bottom band, message window, overlays.
@@ -20,6 +22,11 @@
   const R = Math.round, F = Math.floor;
   const STAGE = 'tutorial', SC = 1 / 3, LOOP = 480;
   const FY0 = 32, FY1 = 190;
+  // The rows the field is drawn to (y0-y1) and those its edge marks keep to (in0-in1): the whole field, or one of
+  // versus' two views (their marks keep clear of the message bar between them). port: the one in use, see inView.
+  const FIELD = { y0: FY0, y1: FY1, in0: FY0 + 8, in1: FY1 - 8 };
+  const VS_VIEWS = [{ y0: FY0, y1: 109, in0: FY0 + 8, in1: 98 }, { y0: 113, y1: FY1, in0: 125, in1: FY1 - 8 }];
+  let port = FIELD;
   const BV = 470 / 3 / 60;                                   // shot speed, map px per frame
   const WEAP = ['normal', 'splash', 'long'];
   const WEAPON_LABEL = { normal: 'NORMAL', splash: 'SPLASH', long: 'LONG' };   // HUD / pause weapon names
@@ -42,15 +49,20 @@
   const AO_SPLASH = [45, 200, 380];                          // アオ fires; the f45 volley lands on カイ at f60
   // Countdown frames (both paths). The iris opens over f0-23 (reduced motion: a 16f fade-in) and the window over
   // f24-29. CD_COUNT: the 3 appears, then one number every 60f, each with a beep (CD_BEEPS). CD_GO: GO!, the timer
-  // starts (live: game.start()). CD_MSG: the countdown window is gone and the start message opens (mock: the
-  // scripted match starts, BLUE captures). CD_END: the GO! banner and the overlay are gone.
+  // starts (live: game.start()). CD_MSG: the countdown window is gone and the start message opens (in versus at
+  // CD_END; mock: the scripted match starts, BLUE captures). CD_END: the GO! banner and the overlay are gone.
   const CD_COUNT = 30, CD_GO = 210, CD_MSG = 216, CD_END = 255;
   const CD_BEEPS = [CD_COUNT, CD_COUNT + 60, CD_COUNT + 120];   // 3, 2, 1
-  // two players, before GO: the upper one stands this far under the field view's top edge, clear of the countdown window
+  // co-op, before GO: the upper one stands this far under the field view's top edge, clear of the countdown window
   const CD_UNDER = 90;
   // hit stop lengths in frames (see hitStop): a hit YOU lands or takes, YOU's long-barrel shot, a KO
   const STOP_HIT = 2, STOP_LONG = 3, STOP_KO = 4;
   const CAM_MAX = { x: 144, y: 81 };                         // camera limits: the 400x240 map minus the 256x159 field view
+  // Versus: a view's camera keeps its player on row `row` of its 78, or up to `lead` rows off it to show more of where
+  // they aim (eased to within `hold`), and never outside the rows `keep`, where the tag and the HP bar still show.
+  // Before GO: CD_ROWS (1P, 2P), clear of the countdown window between them.
+  const VS_CAM = { row: 42, lead: 16, hold: 4, keep: [21, 64], max: { x: CAM_MAX.x, y: 162 } };
+  const CD_ROWS = [22, 58];
 
   const Z = () => ({ x: GS.ZONE.x * SC, y: GS.ZONE.y * SC, r: R(GS.ZONE.r * SC) });
   const pidx = dir => GS.poolByDir(STAGE, dir);
@@ -224,7 +236,14 @@
     const Lo = GS.ACTOR_LAYOUT, r = Lo.gunR + 3;
     return { x: a.x + Math.cos(ang) * r, y: a.y + Lo.gunDy + Math.sin(ang) * r };
   }
-  function panOf(s, x) { return clamp((x - s.cam.x - 128) / 128, -1, 1); }
+  // a sound's pan by where it shows (versus: in the view that shows it, the middle of the two for both or neither)
+  function panOf(s, x, y) {
+    const pan = () => clamp((x - s.cam.x - 128) / 128, -1, 1);
+    if (!s.views) return pan();
+    const all = eachView(s, () => ({ pan: pan(), on: nearView(s, x, y, 0) })), on = all.filter(p => p.on);
+    const heard = on.length ? on : all;
+    return heard.reduce((n, p) => n + p.pan, 0) / heard.length;
+  }
   function shoot(s, a, ang, type, opts) {
     opts = opts || {};
     const m = muzzle(a, ang), n = type === 'splash' ? SPLASH.pellets : 1, life = Math.ceil(RANGE[type] / BV);
@@ -247,7 +266,7 @@
       s.parts.push({ type: 'splash', x: a.x, y: a.y, vx: Math.cos(an) * 0.5, vy: Math.sin(an) * 0.5, t0: s.f, dur: 24 });
     }
     s.parts.push({ type: 'out', x: a.x, y: a.y - 12, t0: s.f, dur: 32 });
-    s.ev.push({ sfx: 'ko', pan: panOf(s, a.x) });
+    s.ev.push({ sfx: 'ko', pan: panOf(s, a.x, a.y) });
   }
   // a hit on t at (x, y), both paths: white flash 2f (not again within 12f), the HP bar for 40f and a spark
   function markHit(s, t, x, y) {
@@ -392,9 +411,9 @@
   // Camera (both paths): the target centres the field view on the point `lead` px ahead of the followed actor along
   // its aim; easing holds within 8px, else moves 1/8 of the way, at most 6px per frame, inside 0..CAM_MAX.
   function camTarget(a, lead) { return [a.x + Math.cos(a.ang) * lead - 128, a.y + Math.sin(a.ang) * lead - 79]; }
-  function easeCam(cam, tx, ty) {
-    const mv = (cur, tgt) => { const d = tgt - cur; if (Math.abs(d) <= 8) return cur; return cur + clamp(R(d / 8), -6, 6); };
-    cam.x = clamp(mv(cam.x, tx), 0, CAM_MAX.x); cam.y = clamp(mv(cam.y, ty), 0, CAM_MAX.y);
+  function easeCam(cam, tx, ty, max = CAM_MAX, holdY = 8) {
+    const mv = (cur, tgt, hold) => { const d = tgt - cur; if (Math.abs(d) <= hold) return cur; return cur + clamp(R(d / 8), -6, 6); };
+    cam.x = clamp(mv(cam.x, tx, 8), 0, max.x); cam.y = clamp(mv(cam.y, ty, holdY), 0, max.y);
   }
   function cameraStep(s) {
     if (s.follow == null) return;
@@ -402,9 +421,9 @@
     easeCam(s.cam, tx, ty);
   }
 
-  // Both paths: the countdown window's three lines, and its sounds and screen-reader lines at frame f: a beep with
-  // each number (the first one read with the window text), then GO (no subtitle: all of it is on screen).
-  function countdownLines(s) { const id = s.stage || STAGE; return [GS.stage(id).tag + ' ' + romStageName(id)].concat(TXT.rule); }
+  // Both paths: the countdown window's lines, and its sounds and screen-reader lines at frame f: a beep with each
+  // number (the first one read with the window text), then GO (no subtitle: all of it is on screen).
+  function countdownLines(s) { const id = s.stage || STAGE; return [GS.stage(id).tag + ' ' + romStageName(id)].concat(s.views ? TXT.vsRule : TXT.rule); }
   function countdownCues(s, f) {
     const n = CD_BEEPS.indexOf(f);
     if (n >= 0) {
@@ -482,14 +501,37 @@
   // =====================================================================
   // drawing: field
   // =====================================================================
-  function scr(s, x, y) { return [R(x - s.cam.x), R(y - s.cam.y + FY0)]; }
-  function onScreen(sx, sy) { return sx >= 0 && sx < 256 && sy >= FY0 && sy <= FY1; }
+  function scr(s, x, y) { return [R(x - s.cam.x), R(y - s.cam.y + port.y0)]; }
+  function onScreen(sx, sy) { return sx >= 0 && sx < 256 && sy >= port.y0 && sy <= port.y1; }
   // more than 16 px off the field: a sprite drawn about that point would not reach it, so it is skipped
-  function offView(sx, sy) { return sx < -16 || sx > 272 || sy < FY0 - 16 || sy > FY1 + 16; }
+  function offView(sx, sy) { return sx < -16 || sx > 272 || sy < port.y0 - 16 || sy > port.y1 + 16; }
+  // map px (x, y) shows on the field, or within m px of it
+  function nearView(s, x, y, m) { const [sx, sy] = scr(s, x, y); return sx > -m && sx < 256 + m && sy > port.y0 - m && sy < port.y1 + m; }
+  // Versus: fn with one player's view in use: its rows, its hit wedge and its camera (shaking for 3 frames after a hit
+  // on that player, on GS.state.frame so a hit stop does not hold it). eachView: with every view (else the one field).
+  function inView(s, vw, fn) {
+    const { cam, wedge } = s, k = GS.state.frame - vw.hitAt;
+    port = vw; s.view = vw; s.wedge = vw.wedge;
+    s.cam = k >= 0 && k < 3 && !GS.state.reduced ? { x: vw.cam.x + (k & 1 ? 2 : -2), y: vw.cam.y } : vw.cam;
+    try { return fn(); } finally { port = FIELD; s.view = null; s.wedge = wedge; s.cam = cam; }
+  }
+  const eachView = (s, fn) => (s.views ? s.views.map(vw => inView(s, vw, fn)) : [fn()]);
+  // Versus: a view's label, at its outer corner: whose it is, and who it follows while that player is down. offLabel: the
+  // y of a mark 8 px high (w wide, at x, y) moved off it.
+  function viewLabel(vw) {
+    const text = PL_TAG[vw.p] + (vw.follow === vw.id ? '' : ' WATCH ' + GS.NAME8[vw.follow]), w = text.length * 8;
+    return { text, w, x: vw.p ? 248 - w : 8, y: vw.p ? vw.y1 - 10 : vw.y0 + 2 };
+  }
+  function offLabel(s, x, y, w) {
+    if (!s.view) return y;
+    const l = viewLabel(s.view);
+    return x > l.x + l.w || x + w < l.x || y > l.y + 8 || y + 8 < l.y ? y : s.view.p ? l.y - 9 : l.y + 9;
+  }
 
   function drawActors(c, s, f, o) {
     const list = s.actors.slice().sort((a, b) => ((a.alive || a.ko >= 0 ? 1 : 0) - (b.alive || b.ko >= 0 ? 1 : 0)) || a.y - b.y);
-    const below = s.coop ? msgBottom(s, o) : 0;   // two players: the open message window's bottom edge (their tags keep clear of it)
+    // two players: their tags keep clear of the open message window (its bottom edge) and of their view's top edge (versus)
+    const below = s.two ? Math.max(msgBottom(s, o), s.view ? port.y0 : 0) : 0;
     for (const a of list) {
       let [sx, sy] = scr(s, a.x, a.y);
       if (offView(sx, sy)) continue;
@@ -505,12 +547,13 @@
       if (!visible) continue;
       if (a.alive && a.moving && (F(f / 8) & 1)) sy -= 1;
       const standing = a.alive || pose !== 'down';
-      const hp = a.self ? (a.alive && a.hp <= 30 ? a.hp / 100 : null) : (a.hpBarT > 0 && a.alive ? a.hp / 100 : null);
-      const tag = s.coop && a.player >= 0 ? a.player : -1;   // two players: a tag in place of the marker
+      const own = s.view ? a.id === s.view.id : a.self;      // (versus: the other player shows as any enemy does)
+      const hp = own ? (a.alive && a.hp <= 30 ? a.hp / 100 : null) : (a.hpBarT > 0 && a.alive ? a.hp / 100 : null);
+      const tag = s.two && a.player >= 0 ? a.player : -1;    // two players: a tag in place of the marker
       GS.actor(c, sx, sy, {
         team: a.team, pose, faceLeft: a.faceLeft, aimDir16: a.dir, tank: GS.tankLevel(a.water), gold: a.gold && standing,
         flash, corners: a.alive && a.vulnerable, hpBar: hp, recoil: a.recoil > 0 ? a.recoil / 60 : 0,
-        self: a.self && a.alive && !o.noMarker, marker: tag < 0, charge: a.charge, frame: F(f / 8), lockGold: a.gold, slow: a.alive && a.slow,
+        self: own && a.alive && !o.noMarker, marker: tag < 0, charge: a.charge, frame: F(f / 8), lockGold: a.gold, slow: a.alive && a.slow,
       });
       if (a.flinch > 0 && a.alive) GS.circle(c, sx, sy, 10, 'orangeHi');   // flinch ring (live view only)
       // item effects (live): the raincoat's shine, the endless tank's dotted ring; both blink in their last 1.5 s
@@ -519,9 +562,9 @@
         if (buffShown(a.buffs.endless, f)) GS.circle(c, sx, sy, 13, 'water', { dash: [2, 2] });
       }
       if (tag >= 0) {
-        // a player's tag: over the head; before GO beside them, clear of the countdown window and of each other; under
-        // the feet (and under the window) while the message window covers the head
-        if (o.youTag) { GS.rect(c, sx + 14, sy - 5, 18, 10, 'ink'); GS.text8(c, PL_TAG[tag], sx + 15, sy - 4, { set: PL_SET[tag] }); }
+        // a player's tag: over the head; before GO beside them (the way they face), clear of the countdown window and of
+        // each other; under the feet (and under the window) while the message window covers the head
+        if (o.youTag) { const x = sx + (a.team === 'orange' ? -32 : 14); GS.rect(c, x, sy - 5, 18, 10, 'ink'); GS.text8(c, PL_TAG[tag], x + 1, sy - 4, { set: PL_SET[tag] }); }
         else if (!a.alive || o.noMarker) { /* none */ }
         else if (sy - 20 < below) { const y = Math.max(sy + 12, below + 1); GS.rect(c, sx - 9, y, 18, 10, 'ink'); GS.text8(c, PL_TAG[tag], sx - 8, y + 1, { set: PL_SET[tag] }); }
         else GS.text8(c, PL_TAG[tag], sx, sy - 20, { set: PL_SET[tag], align: 'center', style: 'outline' });
@@ -702,8 +745,8 @@
     v.parts.push({ type: 'tag', x: geo.cx, y: geo.cy - 4, t0: f, dur: 40, text: 'FULL!', set: 'H0' });
   }
   // Where the next wave comes, on the field's edge over its pool: edge_wave and the seconds left, then ! (blinking)
-  // while it fills the pool. On the north edge it sits under the top HUD and under the message window while one is
-  // open; on the south edge over the bottom HUD; beside the crest instead when that is in view.
+  // while it fills the pool. It sits at the edge of the view, clear of the message window while one is open; beside the
+  // crest instead when that is in view.
   function drawTideMarks(c, s, f, oy, o) {
     const below = msgBottom(s, o);
     for (const wv of s.waves) {
@@ -712,7 +755,7 @@
       if (surge && !GS.blink(f, 10, 10)) continue;
       const geo = waveGeo(s.stage, wv.id), lip = R(oy + geo.yOf(crestOf(geo, wv.ph).lip));
       const x = clamp(R(wv.x - s.cam.x), 16, 232);
-      const y = geo.dir > 0 ? Math.max(FY0 + 2, below + 2, lip + 2) : Math.min(FY1 - 10, lip - 10);
+      const y = offLabel(s, x - 9, geo.dir > 0 ? Math.max(port.y0 + 2, below + 2, lip + 2) : Math.min(port.y1 - 10, lip - 10, msgTop(s, o) - 10), 18);
       GS.spr(c, 'edge_wave', x - 9, y, { pal: surge ? 'white' : 'water' });
       const n = clamp(Math.ceil(wv.left - 1e-9), 1, 9);
       GS.text8(c, surge ? '!' : String(n), x + 1, y, { set: surge || n === 1 ? 'H3' : 'H0' });
@@ -789,7 +832,7 @@
       const t = red ? F(GS.hash2(i, 3) * (T - RAIN_SPLASH)) : f + F(GS.hash2(i, 1) * T), lap = F(t / T), u = t - lap * T;
       if (r.end !== null && f - u > r.end) continue;
       const x = (((R(GS.hash2(i * 7 + 1, lap) * 272 - s.cam.x) % 272) + 272) % 272) - 8;
-      const y = (((R(GS.hash2(lap, i * 7 + 2) * 176 - s.cam.y) % 176) + 176) % 176) - 8 + FY0;
+      const y = (((R(GS.hash2(lap, i * 7 + 2) * 176 - s.cam.y) % 176) + 176) % 176) - 8 + port.y0;
       if (u < T - RAIN_SPLASH) {   // falling
         const h = Math.max(0, fall.d - u * fall.v), hx = x + R(h / 2), hy = y - h;
         GS.line(c, hx + (fall.len >> 1), hy - fall.len, hx, hy, 'rain');
@@ -828,7 +871,7 @@
     const rgb = RAIN_SKY[a].map((v, i) => R(255 - (255 - v - (RAIN_SKY[b][i] - v) * u) * (1 - clear)));
     if (rgb.every(v => v >= 255)) return;
     c.globalCompositeOperation = 'multiply'; c.fillStyle = 'rgb(' + rgb.join(',') + ')';
-    c.fillRect(0, FY0, 256, FY1 - FY0 + 1); c.globalCompositeOperation = 'source-over';
+    c.fillRect(0, port.y0, 256, port.y1 - port.y0 + 1); c.globalCompositeOperation = 'source-over';
   }
   // A strike's flash, on GS.state.frame so a hit stop does not hold it. None under reduced motion.
   const THUNDER_FLASH = [.5, .5, .25, .25];
@@ -858,7 +901,7 @@
     if (r.end !== null) return;
     for (const m of r.marks) {
       const [cx, cy] = scr(s, m.x, m.y), left = m.strikeAt - r.time, u = GS.clamp(1 - left / (m.strikeAt - m.at), 0, 1);
-      if (cx < -m.r - 2 || cx > 256 + m.r + 2 || cy < FY0 - m.r - 2 || cy > FY1 + m.r + 2) continue;
+      if (cx < -m.r - 2 || cx > 256 + m.r + 2 || cy < port.y0 - m.r - 2 || cy > port.y1 + m.r + 2) continue;
       const [, on, off] = MARK_BLINK.find(([t]) => left < t), lit = GS.blink(f, on, off), col = lit ? 'gold' : 'goldDk';
       const n = Math.ceil(2 * Math.PI * (m.r + 1) * 1.5), ring = (rad, cl, every) => dotRing(c, cx, cy, rad, n, cl, every);
       if (lit && left < 1) {   // the last second: a dither
@@ -880,11 +923,11 @@
       const k = f - b.f0;
       if (k >= BOLT_SHOW) continue;
       const [tx, ty] = scr(s, b.x, b.y);
-      if (ty < FY0 || tx < -24 || tx > 280) continue;
-      const n = Math.max(2, Math.ceil((ty - FY0) / 8)), x0 = tx + R((GS.hash2(b.id, 3) - .5) * 30), pts = [];
+      if (ty < port.y0 || tx < -24 || tx > 280) continue;
+      const n = Math.max(2, Math.ceil((ty - port.y0) / 8)), x0 = tx + R((GS.hash2(b.id, 3) - .5) * 30), pts = [];
       for (let j = 0; j <= n; j++) {
         const jag = j > 0 && j < n ? R((GS.hash2(b.id * 31 + j, 7) - .5) * 10) : 0;
-        pts.push([R(x0 + (tx - x0) * j / n) + jag, R(FY0 + (ty - FY0) * j / n)]);
+        pts.push([R(x0 + (tx - x0) * j / n) + jag, R(port.y0 + (ty - port.y0) * j / n)]);
       }
       const full = k < BOLT_SHOW - 2;
       if (full) {
@@ -944,9 +987,9 @@
     }
   }
   // The aim marks. mode: YOU's (the mock: 'mouse' or 'assist') or one per player (live, see aimMode); two players'
-  // guides and target marks are in their own colours.
+  // guides and target marks are in their own colours (versus: each in their own view only).
   function drawAim(c, s, f, mode) {
-    if (Array.isArray(mode)) mode.forEach((m, p) => drawAimOf(c, s, f, m, s.actors[s.pl[p]], s.coop ? PL_COL[p] : 'white'));
+    if (Array.isArray(mode)) mode.forEach((m, p) => { if (!s.view || s.view.p === p) drawAimOf(c, s, f, m, s.actors[s.pl[p]], s.two ? PL_COL[p] : 'white'); });
     else drawAimOf(c, s, f, mode, s.actors[0], 'white');
   }
   function drawAimOf(c, s, f, mode, you, col) {
@@ -967,35 +1010,42 @@
     }
   }
 
-  // edge marks inside x8-247 / y40-182 (8x8; the hit wedge is 16x16)
-  function edgePos(sx, sy) {
-    const ex = clamp(sx, 12, 243), ey = clamp(sy, 44, 178);
-    const side = sx > 255 ? 'r' : sx < 0 ? 'l' : sy < FY0 ? 't' : 'b';
-    return { ex, ey, side };
+  // edge marks inside x8-247 and the port's in0-in1 (the whole field: y40-182; 8x8; the hit wedge is 16x16)
+  function edgePos(s, sx, sy) {
+    const x = clamp(sx, 12, 243) - 4, y = offLabel(s, x, clamp(sy, port.in0 + 4, port.in1 - 4) - 4, 8);
+    const side = sx > 255 ? 'r' : sx < 0 ? 'l' : sy < port.y0 ? 't' : 'b';
+    return { ex: offBody(s, x, y, 8) + 4, ey: y + 4, side };
+  }
+  // Versus: a view has few rows, so a w x w mark at x, y can fall on the player it is for: its x, beside them then.
+  function offBody(s, x, y, w) {
+    if (!s.view) return x;
+    const a = s.actors[s.view.follow], [sx, sy] = scr(s, a.x, a.y), m = w / 2;
+    return Math.abs(x + m - sx) > m + 8 || Math.abs(y + m - sy) > m + 8 ? x : sx < 128 ? sx + 10 : sx - 10 - w;
   }
   function drawEdges(c, s, f) {
     const z = Z(), [zx, zy] = scr(s, z.x, z.y);
     if (!onScreen(zx, zy)) {
-      const e = edgePos(zx, zy);
+      const e = edgePos(s, zx, zy);
       const pal = s.zone === 'blue' ? 'blueUI' : s.zone === 'orange' ? 'orangeUI' : s.zone === 'contest' ? (GS.alt(f, 20) ? 'blueUI' : 'orangeUI') : 'neutral';
       GS.spr(c, 'edge_flag', e.ex - 4, e.ey - 4, { pal });
     }
+    // the enemies just outside (versus: of the view's player, and from further above and below, its rows being few)
+    const mine = s.view ? s.view.team : 'blue', farY = s.view ? 80 : 40;
     let near = 0;
     for (const a of s.actors) {
-      if (!a.alive || a.team === 'blue') continue;
+      if (!a.alive || a.team === mine) continue;
       const [sx, sy] = scr(s, a.x, a.y);
       if (onScreen(sx, sy)) continue;
-      const e = edgePos(sx, sy);
+      const e = edgePos(s, sx, sy);
       if (a.charge > 0) {                       // required on every device
         if (a.locked || GS.blink(f, 16, 16)) GS.spr(c, 'edge_drop', e.ex - 4, e.ey - 4, { pal: 'danger' });
         if (a.locked) GS.circle(c, e.ex, e.ey, 6, 'danger');
         continue;
       }
-      const out = Math.max(sx - 255, -sx, FY0 - sy, sy - FY1);
-      if (out <= 40 && near < 3) {
+      if (Math.max(sx - 255, -sx) <= 40 && Math.max(port.y0 - sy, sy - port.y1) <= farY && near < 3) {
         near++;
-        if (e.side === 'r' || e.side === 'l') GS.spr(c, 'edge_near', e.ex - 4, e.ey - 4, { pal: 'orangeUI', flipX: e.side === 'l' });
-        else GS.spr(c, 'edge_near_v', e.ex - 4, e.ey - 4, { pal: 'orangeUI', flipY: e.side === 't' });
+        if (e.side === 'r' || e.side === 'l') GS.spr(c, 'edge_near', e.ex - 4, e.ey - 4, { pal: a.team + 'UI', flipX: e.side === 'l' });
+        else GS.spr(c, 'edge_near_v', e.ex - 4, e.ey - 4, { pal: a.team + 'UI', flipY: e.side === 't' });
       }
     }
     if (s.wedge && s.wedge.real) drawWedgeReal(c, s);
@@ -1008,19 +1058,29 @@
   function drawWedgeReal(c, s) {
     const a = s.actors[s.wedge.id], [sx, sy] = scr(s, a.x, a.y), dx = s.wedge.dx, dy = s.wedge.dy;
     const kx = dx > 1e-6 ? (247 - sx) / dx : dx < -1e-6 ? (8 - sx) / dx : Infinity;
-    const ky = dy > 1e-6 ? (182 - sy) / dy : dy < -1e-6 ? (40 - sy) / dy : Infinity;
+    const top = port.in0, bottom = port.in1 - 15;            // the wedge's rows (the whole field: 40, 167)
+    const ky = dy > 1e-6 ? (port.in1 - sy) / dy : dy < -1e-6 ? (top - sy) / dy : Infinity;
     if (kx <= ky) {
-      const y = clamp(R(sy + dy * Math.max(0, kx)) - 8, 40, 167);
+      const y = clamp(R(sy + dy * Math.max(0, kx)) - 8, top, bottom);
       GS.spr(c, 'edge_hit_r', dx > 0 ? 232 : 8, y, { pal: 'danger', flipX: dx < 0 });
     } else {
-      const x = clamp(R(sx + dx * Math.max(0, ky)) - 8, 8, 232);
-      GS.spr(c, 'edge_hit', x, dy < 0 ? 40 : 167, { pal: 'danger', flipY: dy > 0 });
+      const y = dy < 0 ? top : bottom, x = offBody(s, clamp(R(sx + dx * Math.max(0, ky)) - 8, 8, 232), y, 16);
+      GS.spr(c, 'edge_hit', x, y, { pal: 'danger', flipY: dy > 0 });
     }
   }
 
+  // The field; in versus once for each view, straight into the layers, clipped to its rows.
   function drawField(L, s, o) {
+    if (!s.views) { drawFieldIn(L, s, o); return; }
+    const C = [L.bg1, L.bg2, L.obj];
+    eachView(s, () => {
+      C.forEach(c => { c.save(); c.beginPath(); c.rect(0, port.y0, 256, port.y1 - port.y0 + 1); c.clip(); });
+      try { drawFieldIn(L, s, o); } finally { C.forEach(c => c.restore()); }
+    });
+  }
+  function drawFieldIn(L, s, o) {
     o = o || {};
-    const f = Math.max(0, s.f), ox = -s.cam.x, oy = FY0 - s.cam.y, stage = s.stage || STAGE, st = GS.stage(stage);
+    const f = Math.max(0, s.f), ox = -s.cam.x, oy = port.y0 - s.cam.y, stage = s.stage || STAGE, st = GS.stage(stage);
     L.bg1.drawImage(GS.mapCanvas(stage, SC), ox, oy);
     const wet = s.rain && GS.wetGround(stage, SC, s.rain.wet);   // wet ground
     if (wet) L.bg1.drawImage(wet, ox, oy);
@@ -1092,6 +1152,7 @@
   const TIDE_CALM = ['waterDeep', 'waterDk', 'water'], TIDE_WARN = ['waterDk', 'water', 'waterHi'];
   const TIDE_HOT = ['waterDk', 'water', 'white'], TIDE_SURGE = ['water', 'waterHi', 'white'];
   const tideWave = (s, top) => s.waves && s.waves.find(w => w.top === top);   // the wave on a band's side
+  const bandCam = (s, top) => (s.views ? s.views[top ? 0 : 1].cam : s.cam);   // the camera of the field next to it
   const waveOn = wv => wv.ph >= 0 && wv.ph < 2;                               // coming or filling its pool
   function drawStrip(c, s, f, top) {
     const flip = !top, y = top ? 0 : 216;
@@ -1104,7 +1165,7 @@
       return;
     }
     const surge = wv.ph >= 1, cols = surge ? TIDE_SURGE : wv.ph > 2 / 3 && GS.blink(f, 10, 10) ? TIDE_HOT : TIDE_WARN;
-    const px = clamp(R(wv.x - s.cam.x), 16, 240), off = GS.state.reduced ? 0 : (surge ? f : F(f / 2)) % 16;
+    const px = clamp(R(wv.x - bandCam(s, top).x), 16, 240), off = GS.state.reduced ? 0 : (surge ? f : F(f / 2)) % 16;
     c.save(); c.beginPath(); c.rect(0, y, px, 8); c.clip();
     c.drawImage(waveCanvas(flip, cols), off - 16, y);          // left of the pool: rolling right
     c.restore();
@@ -1117,7 +1178,7 @@
   function drawShore(c, s, f, top) {
     const wv = tideWave(s, top);
     if (!wv || !waveOn(wv)) return;
-    const y = top ? 31 : 191, px = clamp(R(wv.x - s.cam.x), 16, 240), lap = GS.state.reduced ? 0 : F(f / 2);
+    const y = top ? 31 : 191, px = clamp(R(wv.x - bandCam(s, top).x), 16, 240), lap = GS.state.reduced ? 0 : F(f / 2);
     GS.rect(c, 0, y, 256, 1, 'water');
     for (let x = 0; x < 256; x++) if ((Math.abs(x - px) + lap) % 8 < 4) GS.px(c, x, y, 'white');
   }
@@ -1197,8 +1258,8 @@
   function drawBottom(c, s, f) {
     GS.rect(c, 0, 191, 256, 33, 'band');
     GS.rect(c, 0, 191, 256, 1, 'frameHi');
-    // two players: a panel each, until both are down and the HUD shows the ally they watch
-    if (s.coop && s.pl.indexOf(s.hudId) >= 0) drawPanels(c, s, f); else drawHudOne(c, s, f);
+    // two players: a panel each, in co-op until both are down and the HUD shows the ally they watch
+    if (s.two && s.pl.indexOf(s.hudId) >= 0) drawPanels(c, s, f); else drawHudOne(c, s, f);
     // the wave strip last, on a fresh band row, so the y208 text shadows cannot bite into it
     GS.rect(c, 0, 216, 256, 8, 'band');
     drawStrip(c, s, f, false);
@@ -1299,30 +1360,44 @@
     const f = Math.max(0, s.f);
     return {
       stage: s.stage || STAGE, zone: s.zone, cam: s.cam, blocks: s.blocks, doors: s.doors,   // blocks, doors: live only (else the stage's own)
+      views: s.views && s.views.map(vw => ({ x: vw.cam.x, y: vw.cam.y, h: vw.y1 - vw.y0 + 1, col: PL_COL[vw.p] })),   // versus
       // ratio: the real water (live); the mock's script empties a pool by its level, so level 0 reads dry
       pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
       pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating })),
       // (col: two players' own colours)
-      actors: s.actors.map(a => ({ x: a.x / SC, y: a.y / SC, team: a.team, self: a.self, col: s.coop && a.player >= 0 ? PL_COL[a.player] : null, alive: a.alive, charging: a.charge > 0 })),
+      actors: s.actors.map(a => ({ x: a.x / SC, y: a.y / SC, team: a.team, self: a.self, col: s.two && a.player >= 0 ? PL_COL[a.player] : null, alive: a.alive, charging: a.charge > 0 })),
     };
   }
 
-  // the message window's open share (0..1: opening over 6f, open for the line's dur, closing over 6f) and, while it
-  // is open, its bottom edge on screen (as GS.win draws it; 0 when none is shown)
-  const MSG_WIN = [8, 32, 240, 32];   // the message window's box (x, y, w, h)
+  // the message window's box (x, y, w, h), in versus a bar over the line between the views; its open share (0..1:
+  // opening over 6f, open for the line's dur, closing over 6f) and, while it is open, its rows on screen (as GS.win
+  // draws it), null when none is shown
+  const MSG_WIN = [8, 32, 240, 32], VS_MSG = [8, 100, 240, 24];
+  const msgWin = s => (s.views ? VS_MSG : MSG_WIN);
   function msgOpen(m) { const t = m.t, d = m.dur; return t < 6 ? GS.step(t, 0, 6) : t < 6 + d ? 1 : 1 - GS.step(t, 6 + d, 6); }
-  function msgBottom(s, o) {
-    const m = s.msg.cur; if (!m || o.noMsg) return 0;
-    const open = msgOpen(m); if (open <= 0) return 0;
-    const [, y, , h] = MSG_WIN, hh = open < 1 ? Math.max(2, R((h * open) / 2) * 2) : h;   // GS.win's opening
-    return y + ((h - hh) >> 1) + hh;
+  function msgRows(s, o) {
+    const m = s.msg.cur; if (!m || o.noMsg) return null;
+    const open = msgOpen(m); if (open <= 0) return null;
+    const [, y, , h] = msgWin(s), hh = open < 1 ? Math.max(2, R((h * open) / 2) * 2) : h, y0 = y + ((h - hh) >> 1);   // GS.win's opening
+    return [y0, y0 + hh];
   }
+  // how far down it covers the field from its top (0: not at all), and in versus' upper view from where to its bottom
+  const isUpper = s => !!s.view && s.view.p === 0;
+  function msgBottom(s, o) { const r = msgRows(s, o); return r && !isUpper(s) ? r[1] : 0; }
+  function msgTop(s, o) { const r = msgRows(s, o); return r && isUpper(s) ? r[0] : port.y1 + 1; }
   function drawMsg(c, s) {
     const m = s.msg.cur; if (!m) return;
     const open = msgOpen(m);
     if (open <= 0) return;
-    GS.win(c, ...MSG_WIN, { fill: 'half', tone: m.tone, open });
-    if (open >= 1) GS.text16(c, m.text, 128, 40, { align: 'center' });
+    const [x, y, w, h] = msgWin(s);
+    GS.win(c, x, y, w, h, { fill: 'half', tone: m.tone, open });
+    if (open >= 1) GS.text16(c, m.text, 128, y + ((h - 16) >> 1), { align: 'center' });
+  }
+  // versus: the line between the two views, and their labels
+  function drawSplit(c, s) {
+    const y = VS_VIEWS[0].y1 + 1;
+    GS.rect(c, 0, y, 256, VS_VIEWS[1].y0 - y, 'band'); GS.rect(c, 0, y + 1, 256, 1, 'frameHi');
+    s.views.forEach(vw => { const l = viewLabel(vw); GS.rect(c, l.x - 1, l.y - 1, l.w + 2, 10, 'ink'); GS.text8(c, l.text, l.x, l.y, { set: PL_SET[vw.p] }); });
   }
 
   // o: { noMsg, noMarker, aim, youTag, endT (drawEnd's clock) }
@@ -1333,32 +1408,31 @@
     drawField(L, s, o);
     drawTop(L.hud, s, Math.max(0, s.f));
     drawBottom(L.hud, s, Math.max(0, s.f));
+    if (s.views) drawSplit(L.hud, s);
     if (!o.noMsg) drawMsg(L.hud, s);
   }
 
   // =====================================================================
   // overlays: countdown / demo / pause / end
   // =====================================================================
+  // (versus: the window over the line between the views, the number inside it)
+  const CD_WIN = [16, 48, 224, 64], VS_CD_WIN = [8, 72, 240, 80];
   function drawCountdown(L, s) {
-    const f = Math.max(0, s.f), c = L.hud, red = GS.state.reduced;
+    const f = Math.max(0, s.f), c = L.hud, red = GS.state.reduced, numY = s.views ? 115 : 128, goY = s.views ? 96 : 128;
     if (red) { if (f < 16) GS.fx.bright = Math.min(15, F(((f + 1) * 15) / 16)); }
     else GS.fx.iris = f < 24 ? { x: s.real ? s.iris[0] : 101, y: s.real ? s.iris[1] : 116, r: R((176 * f) / 24) } : null;
     // the window opens over f24-29 (full when the 3 appears) and closes over the 6f from GO
     if (f >= 24 && f < CD_MSG) {
       const open = f < CD_COUNT ? GS.step(f, 24, 6) : f >= CD_GO ? 1 - GS.step(f, CD_GO, 6) : 1;
-      GS.win(c, 16, 48, 224, 64, { fill: 'solid', open });   // x16-239: ~9px side margin for the 200px 3rd line
-      if (open >= 1) {
-        const lines = countdownLines(s);
-        GS.text16(c, lines[0], 128, 56, { align: 'center' });
-        GS.text16(c, lines[1], 128, 72, { align: 'center' });
-        GS.text16(c, lines[2], 128, 88, { align: 'center' });
-      }
+      const [x, y, w, h] = s.views ? VS_CD_WIN : CD_WIN;     // (x16-239: ~9px side margin for the 200px 3rd line)
+      GS.win(c, x, y, w, h, { fill: 'solid', open });
+      if (open >= 1 && !(s.views && f >= CD_GO)) countdownLines(s).forEach((line, i) => GS.text16(c, line, 128, y + 8 + i * 16, { align: 'center' }));
     }
     if (f >= CD_COUNT && f < CD_GO) {
-      const n = 3 - F((f - CD_COUNT) / 60), k = (f - CD_COUNT) % 60, dy = !red && k < 4 ? -8 + k * 2 : 0;
-      GS.banner(c, String(n), 112, 128 + dy, { size: 32, set: 'H0' });
+      const n = 3 - F((f - CD_COUNT) / 60), k = (f - CD_COUNT) % 60, dy = !red && !s.views && k < 4 ? -8 + k * 2 : 0;
+      GS.banner(c, String(n), 112, numY + dy, { size: 32, set: 'H0' });
     }
-    if (f >= CD_GO && f < CD_END) GS.banner(c, 'GO!', 80, 128, { size: 32, set: 'H3' });
+    if (f >= CD_GO && f < CD_END) GS.banner(c, 'GO!', 80, goY, { size: 32, set: 'H3' });
   }
 
   function drawDemo(L, s) {
@@ -1407,10 +1481,11 @@
     s.actors.forEach(a => {
       if (!a.alive) return;
       const x = R(mx + a.x * 0.3), y = R(my + a.y * 0.3);
-      if (a.self) GS.circle(c, x, y, 3, s.coop ? PL_COL[a.player] : 'white');
+      if (a.self) GS.circle(c, x, y, 3, s.two ? PL_COL[a.player] : 'white');
       GS.rect(c, x - 1, y - 1, 2, 2, a.team);
     });
-    ring(c, R(mx + s.cam.x * 0.3), R(my + s.cam.y * 0.3), 77, 48, 'gray');
+    if (s.views) s.views.forEach((vw, p) => ring(c, R(mx + vw.cam.x * 0.3), F(my + vw.cam.y * 0.3), 77, 24, PL_COL[p]));
+    else ring(c, R(mx + s.cam.x * 0.3), R(my + s.cam.y * 0.3), 77, 48, 'gray');
     c.restore();
     // info
     const A = s.actors, ab = A.filter(a => a.team === 'blue' && a.alive).length, ao = A.filter(a => a.team === 'orange' && a.alive).length;
@@ -1421,7 +1496,7 @@
     GS.text8(c, String(ab), 192, 88, { set: 'H1' }); GS.text8(c, '-', 200, 88); GS.text8(c, String(ao), 208, 88, { set: 'H2' });
     GS.text8(c, 'WATER', 144, 100);
     GS.text8(c, s.real ? GS.pad(s.fieldWater, 3) + '/' + s.fieldTotal : GS.pad(fieldWater(s), 3) + '/900', 144, 110, { set: 'H5' });
-    if (s.coop) s.pl.forEach((id, p) => {       // two players: each one's weapon
+    if (s.two) s.pl.forEach((id, p) => {        // two players: each one's weapon
       GS.text8(c, PL_TAG[p], 144, 122 + p * 10, { set: PL_SET[p] });
       GS.text8(c, WEAPON_LABEL[s.actors[id].wsel], 168, 122 + p * 10);
     });
@@ -1454,7 +1529,7 @@
     const thunderNear = s.rain && s.rain.thunder !== null && GS.state.frame - s.rain.thunder < 60;
     GS.fx.flash = T.flash && !thunderNear && t >= 5 && t < 7 ? 1 : GS.fx.flash;
     if (t < T.banner) return;
-    if (s.dim) { GS.fx.dim = true; GS.fx.dimTarget = 'bg'; }
+    if (s.dim) { GS.fx.dim = true; GS.fx.dimTarget = 'bg'; GS.fx.dimRows = s.dimRows || null; }
     GS.half(c, 0, 88, 256, 32, 'ink');
     const k = t - T.banner, red = GS.state.reduced;
     if (E.drop) {
@@ -1581,7 +1656,7 @@
   function endStep(P, s, t, o, step) {
     const T = endTiming(s.kind), E = s.endE;
     if (T.slow && t >= 5 && (t > 50 || (t - 5) % 6 === 0)) step(s);
-    if (t === T.banner) GS.shell.say(E.banner + ' ' + E.sub, { tone: END_TONE[o] });
+    if (t === T.banner) GS.shell.say(E.banner + ' ' + E.sub, { tone: E.tone || END_TONE[o] });
     if (t === T.banner + 16) GS.sfx(o);         // the jingle plays here once (a live result page 1 never repeats it)
     if (t === T.out) { GS.transition('mosaicOut'); P.resultAt = t + OUT_FADE() + 8; }
     if (P.resultAt < 0 || t < P.resultAt) return false;
@@ -1610,9 +1685,11 @@
   const TXT = {                                       // message lines of both paths (names are filled in where they are used)
     dry: dir => dir + 'の 水たまりが 枯れた', finale: sec => '水が つきた! のこり' + sec + '秒',   // the pool's compass name, the seconds left
     rule: ['陣地を 30秒 確保するか', 'あいてを ぜんめつで かち!'],   // the countdown window, under the stage's name
+    vsRule: ['陣地 30秒か ぜんめつで かち!'],                         // (versus: in one line)
     start: '中央の 陣地を とれ!', blue: 'ブルーが 陣地を 確保!', orange: 'オレンジが 陣地を 確保!', contest: '陣地を とりあい中!',
     neutral: '陣地が 中立に もどった', selfDown: 'やられた… なかまを おうえん', hp30: '体力わずか! かくれよう',
     hp6: '通常弾 1発で ダウン!', hp4: 'あと 1発で ダウン!', blue25: 'ブルー あと5秒で かち!', orange25: 'オレンジ あと5秒で かち!',
+    vsWin: ['ブルーチームの かち!', 'オレンジチームの かち!'],   // versus: under the end banner
     left15: 'のこり 15秒!', hints: ['陣地の中は ダメージ×2', 'ポンプ中は うてない!', '水が へった! 水たまりへ'],
     demo: ['水たまりで 水を ほきゅう!', '陣地を とると こうげき×2!', 'ぜんめつ させても かち!', '陣地を 30秒 とれば かち!'],
     // a stage with sand: its hints at the start (the second with items only); YOU's item lines, the tag over whoever
@@ -1647,22 +1724,23 @@
   // 3-2-1, given to game.selectWeapon at GO. guide: that player aims without the mouse (a pad, the fire key), so their
   // range guide shows (aimMode). endT: the end banner's own clock (see enterReal / updateRealEnd).
   const real = { active: false, v: null, lock: 0, leave: -1, mouseAim: false, mouseIdle: 0, pauseFrom: 'normal', closing: -1, menu: null,
-    resultAt: -1, deckWeapon: null, pending: [null, null], guide: [false, false], endT: 0 };
+    resultAt: -1, deckWeapon: null, pending: [null, null], guide: [false, false], endT: 0, pads: 0 };
+  const msgFrom = v => (v.vs ? CD_END : CD_MSG);      // the start line's frame (versus: once GO! has left its place)
   const MOUSE_IDLE_KEYS = 180;                        // 3 s of keys-only steering: the keys aim again (see readControl)
   const liveApp = () => (GS.app && GS.app.live && GS.app.game ? GS.app : null);
-  // Two players (live only: v.coop; v.pl has the played actors' ids, [0] or [0, 1]: a player's number is its actor's
-  // id). The field view keeps both inside these margins (map px: room for the tag over a head and the bars under the
-  // feet), which the rules' leash (game.mjs COOP: 696 x 381 world px, the view less the margins) always allows.
-  // A player's tag, and its colours.
+  // Two players (live only: v.two; co-op v.coop, versus v.vs). v.pl: the played actors' ids by player number, [0],
+  // [0, 1] (co-op) or [0, 3] (versus). In co-op the field view keeps both inside these margins (map px: room for the
+  // tag over a head and the bars under the feet), which the rules' leash (game.mjs COOP: 696 x 381 world px, the view
+  // less the margins) always allows. A player's tag, and its colours.
   const COOP_VIEW = { l: 12, r: 11, t: 21, b: 10 };
   const PL_TAG = ['1P', '2P'], PL_SET = ['H7', 'H8'], PL_COL = ['self', 'self2'];
   // an actor's name in a line (two players: a player's tag)
-  const N16 = id => (real.v && real.v.coop && id < 2 ? PL_TAG[id] : GS.NAME16[id]);
+  const N16 = id => (real.v && real.v.two && played(real.v, id) ? PL_TAG[real.v.pl.indexOf(id)] : GS.NAME16[id]);
   const played = (v, id) => v.pl.indexOf(id) >= 0;   // a player's actor
-  // the line as a player goes down: two players' own (`other`) while their partner still plays
+  // the line as a player goes down (not in versus): two players' own (`other`) while their partner still plays
   const downLine = (v, g, other) => (v.coop && v.pl.some(p => g.actors[p].alive) ? other : TXT.selfDown);
   // a player's weapon as the HUD and the deck show it: during 3-2-1 a pick waits for GO (game.selectWeapon needs 'playing')
-  const plWeapon = p => real.pending[p] || GS.app.game.actors[p].weapon;
+  const plWeapon = p => real.pending[p] || GS.app.game.actors[p ? real.v.pl[p] : 0].weapon;
   const youWeapon = () => plWeapon(0);
 
   function romStageName(id) { const st = GS.stage(id); return st ? (st.nameRom ? st.nameRom.join('') : st.name) : ''; }
@@ -1691,9 +1769,12 @@
   function makeView(kind) {
     const app = GS.app, g = app.game, id = g.stage ? g.stage.id : 'tutorial', C = app.rules.CONFIG;
     // two players, unless bots play for them (?auto=1): then the view is one player's
-    const coop = g.players === 2 && !g.autopilot, pl = coop ? [0, 1] : [0];
+    const two = g.players === 2 && !g.autopilot, vs = two && g.versus, pl = vs ? [0, 3] : two ? [0, 1] : [0];
     const v = {
-      real: true, kind, stage: id, round: app.round, f: 0, coop, pl,
+      real: true, kind, stage: id, round: app.round, f: 0, two, vs, coop: two && !vs, pl,
+      // versus: each player's view of the field: its rows, its player (p; id: the actor) and team, who it follows, its
+      // camera (v.cam: the first one's), its hit wedge and when its player was last hit (GS.state.frame)
+      views: vs ? VS_VIEWS.map((rows, p) => Object.assign({ p, id: pl[p], team: TEAMS[g.actors[pl[p]].team], follow: pl[p], cam: { x: 0, y: 0 }, wedge: null, hitAt: -99 }, rows)) : null,
       actors: [], bullets: [], parts: [], beams: [], ev: [],
       cam: { x: 0, y: 0 }, iris: [128, 112], zone: 'neutral', x2: null, capturing: null, finale: false,
       remaining: g.remainingTime(), scores: g.scores.slice(),
@@ -1729,6 +1810,7 @@
     };
     g.effects.forEach(e => v.seenFx.add(e)); g.events.forEach(e => v.seenEv.add(e));
     prewarm(id);
+    if (v.views) v.cam = v.views[0].cam;
     // player: 0 or 1 for a played actor (else -1); hpShown, prevHp, assistId, lockId, lockF, wsel: a player's HP trail,
     // HP a step ago, aim-assist target and its mark's clock, and weapon as shown (see plWeapon)
     v.actors = g.actors.map(ga => ({
@@ -1742,9 +1824,9 @@
     }));
     syncView(v);
     cameraReal(v, true);
-    // the iris opens on the player (two: between them)
+    // the iris opens on the player (co-op: between the two; versus: on the middle of the field)
     const A = pl.map(i => v.actors[i]), p = scr(v, A.reduce((n, a) => n + a.x, 0) / A.length, A.reduce((n, a) => n + a.y, 0) / A.length);
-    v.iris = [p[0], p[1]];
+    v.iris = vs ? [128, (FY0 + FY1) >> 1] : [p[0], p[1]];
     return v;
   }
 
@@ -1830,6 +1912,7 @@
     v.parts = v.parts.filter(p => f - p.t0 < p.dur);
     v.beams = v.beams.filter(b => f - b.t0 < b.dur);
     if (v.wedge && f - v.wedge.t0 >= 30) v.wedge = null;
+    if (v.views) v.views.forEach(vw => { if (vw.wedge && f - vw.wedge.t0 >= 30) vw.wedge = null; });
   }
 
   // Everything that happened in the last game.update -> parts, sounds, hit stop, shake and the message queue.
@@ -1874,11 +1957,10 @@
     return { hitAt, beamBoost };
   }
   // a sound from map px (x, y), panned to it, when that point lies within m px of the field (a thing heard a little
-  // beyond what is seen); true when it was queued
+  // beyond what is seen; versus: of either view); true when it was queued
   function sfxNear(v, sfx, x, y, m) {
-    const [sx, sy] = scr(v, x, y);
-    if (!(sx > -m && sx < 256 + m && sy > FY0 - m && sy < FY1 + m)) return false;
-    v.ev.push({ sfx, pan: panOf(v, x) }); return true;
+    if (!eachView(v, () => nearView(v, x, y, m)).some(Boolean)) return false;
+    v.ev.push({ sfx, pan: panOf(v, x, y) }); return true;
   }
   // a broken sand block: chunks thrown up from it, and its crumble sound when it is near the screen. An item
   // coming out sparkles; one that was hidden (the block did not glow) also gets a "!".
@@ -1939,7 +2021,8 @@
   }
 
   // new combat events: hit marks, YOU's damage numbers (summed per target), one hit sound, the hit stop and the
-  // wedge + shake when YOU is hit (two players: either of them). Returns the events that knocked an actor out.
+  // wedge + shake when YOU is hit (two players: either of them; versus: in that player's view only). Returns the events
+  // that knocked an actor out.
   function matchHits(v, g, fx) {
     const A = v.actors, f = v.f;
     let youHit = false, hurt = null;
@@ -1954,23 +2037,25 @@
       else if (played(v, e.owner)) {
         youHit = true;
         const hx = fx.hitAt.get(e.x + ',' + e.y);
-        const gold = !e.weak && (e.weapon === 'long' ? !!fx.beamBoost[e.owner] : hx && v.boost.has(hx.seed) ? v.boost.get(hx.seed) : g.zoneOwner === 0);
+        const gold = !e.weak && (e.weapon === 'long' ? !!fx.beamBoost[e.owner] : hx && v.boost.has(hx.seed) ? v.boost.get(hx.seed) : g.zoneOwner === g.actors[e.owner].team);
         const n = nums[e.target] || (nums[e.target] = { dmg: 0, gold: false });
         n.dmg += e.damage; n.gold = n.gold || gold;
       }
       if (played(v, e.target)) hurt = e;
+      if (v.views) v.views.filter(vw => vw.id === e.target).forEach(vw => { vw.wedge = wedgeOf(v, e); vw.hitAt = GS.state.frame; });
       if (e.killed) kills.push(e);
     }
     const hitIds = Object.keys(nums);
     hitIds.forEach(id => { const t = A[id]; v.parts.push({ type: 'num', x: t.x, y: t.y - 10, t0: f, dur: 24, text: String(Math.round(nums[id].dmg)), gold: nums[id].gold }); });
     // one hit sound per frame (a splash volley is 5 pellets); hit stop when YOU lands or takes a hit
-    if (youHit || hurt) { v.ev.push({ sfx: 'hit', pan: hurt || !hitIds.length ? 0 : panOf(v, A[hitIds[0]].x) }); hitStop(v, STOP_HIT); }
-    if (hurt) { v.wedge = { real: true, t0: f, dx: -hurt.dx, dy: -hurt.dy, id: hurt.target }; v.ev.push({ shake: [2, 4] }); }
+    if (youHit || hurt) { v.ev.push({ sfx: 'hit', pan: hurt || !hitIds.length ? 0 : panOf(v, A[hitIds[0]].x, A[hitIds[0]].y) }); hitStop(v, STOP_HIT); }
+    if (hurt && !v.views) { v.wedge = wedgeOf(v, hurt); v.ev.push({ shake: [2, 4] }); }
     return kills;
   }
+  const wedgeOf = (v, e) => ({ real: true, t0: v.f, dx: -e.dx, dy: -e.dy, id: e.target });   // where hit e came from
 
   // actors that went down: the KO burst (hit stop only for YOU's KOs, made or taken) and the KO lines (two players:
-  // who made the KO; who went down, while their partner still plays)
+  // who made the KO; who went down, while their partner still plays; versus: who made it, in that team's colour)
   function matchKOs(v, g, kills, demo) {
     v.actors.forEach(a => {
       if (a.was && !a.alive) {
@@ -1981,7 +2066,9 @@
       a.was = a.alive;
     });
     if (!demo) kills.forEach(k => {
-      if (played(v, k.owner)) pushMsg(v, 'self', (v.coop ? N16(k.owner) + 'が ' : '') + N16(k.target) + 'を たおした!', 'blue');
+      // (each a kind of its own: when the two down each other, both lines are shown)
+      if (v.vs) pushMsg(v, 'ko' + k.target, N16(k.owner) + 'が ' + N16(k.target) + 'を たおした' + (played(v, k.owner) ? '!' : ''), TEAMS[g.actors[k.owner].team], { prio: played(v, k.owner) || played(v, k.target) ? MPRIO.self : MPRIO.ko });
+      else if (played(v, k.owner)) pushMsg(v, 'self', (v.coop ? N16(k.owner) + 'が ' : '') + N16(k.target) + 'を たおした!', 'blue');
       else if (played(v, k.target)) pushMsg(v, 'self', downLine(v, g, N16(k.target) + 'が やられた…'), 'danger');
       else pushMsg(v, 'ko', N16(k.owner) + 'が ' + N16(k.target) + 'を たおした', TEAMS[g.actors[k.owner].team]);
     });
@@ -2013,12 +2100,14 @@
         const you = v.actors[id];
         v.parts.push({ type: 'num', x: you.x, y: you.y - 10, t0: f, dur: 24, text: String(GS.app.rules.LIGHTNING_RULES.damage), gold: false });
       }
-      v.ev.push({ shake: [2, 4] }); hitStop(v, STOP_HIT);
-      // (two players: whose it was, unless it was both)
-      if (!demo) pushMsg(v, 'self', (v.coop && struck.length === 1 ? N16(struck[0]) + ' ' : '') + TXT.bolt.hit, 'danger');
+      if (v.views) v.views.forEach(vw => { if (hit.has(vw.id)) vw.hitAt = GS.state.frame; }); else v.ev.push({ shake: [2, 4] });
+      hitStop(v, STOP_HIT);
+      // (co-op: whose it was, unless it was both; versus: no line for one player alone)
+      if (!demo && !v.vs) pushMsg(v, 'self', (v.coop && struck.length === 1 ? N16(struck[0]) + ' ' : '') + TXT.bolt.hit, 'danger');
     }
     if (!demo) for (const id of down) {
-      if (played(v, id)) pushMsg(v, 'self', downLine(v, g, TXT.bolt.ko(N16(id))), 'danger');
+      if (v.vs) pushMsg(v, 'ko' + id, TXT.bolt.ko(N16(id)), 'std', { prio: played(v, id) ? MPRIO.self : MPRIO.ko });
+      else if (played(v, id)) pushMsg(v, 'self', downLine(v, g, TXT.bolt.ko(N16(id))), 'danger');
       else pushMsg(v, 'ko', TXT.bolt.ko(N16(id)), 'std');
     }
   }
@@ -2030,15 +2119,15 @@
       const a = A[i], mine = played(v, i);
       if (ga.stats.shots > a.shots) {
         a.shots = ga.stats.shots;
-        const long = ga.lastShotWeapon === 'long' && !ga.lastShotWeak, pan = panOf(v, a.x);
+        const long = ga.lastShotWeapon === 'long' && !ga.lastShotWeak, pan = panOf(v, a.x, a.y);
         if (mine) v.ev.push({ sfx: ga.lastShotWeak ? 'shotW' : long ? 'shotL' : ga.lastShotWeapon === 'splash' ? 'shotS' : 'shotN', pan });
         else if (long) v.ev.push({ sfx: 'shotL', pan });
-        else if (ga.lastShotWeapon === 'splash' && !ga.lastShotWeak) { const p = scr(v, a.x, a.y); if (onScreen(p[0], p[1])) v.ev.push({ sfx: 'shotS', pan }); }
+        else if (ga.lastShotWeapon === 'splash' && !ga.lastShotWeak && eachView(v, () => onScreen(...scr(v, a.x, a.y))).some(Boolean)) v.ev.push({ sfx: 'shotS', pan });
         if (long) { v.ev.push({ shake: [2, 4] }); if (mine) hitStop(v, STOP_LONG); }
       }
       if (mine && a.charge > a.chargeLv) v.ev.push({ sfx: 'tally' });   // YOU: each orb step of the charge
       // an enemy locks its long barrel on, with a player in its reach and sight
-      if (!mine && ga.team !== 0 && a.locked && !a.wasLocked && players.some(you => you.alive && rules.distance(ga, you) < 600 && g.clearPath(ga, you))) v.ev.push({ sfx: 'tally', pan: panOf(v, a.x) });
+      if (!mine && a.locked && !a.wasLocked && players.some(you => you.team !== ga.team && you.alive && rules.distance(ga, you) < 600 && g.clearPath(ga, you))) v.ev.push({ sfx: 'tally', pan: panOf(v, a.x, a.y) });
       a.chargeLv = a.charge; a.wasLocked = a.locked;
     });
   }
@@ -2059,12 +2148,12 @@
     });
   }
 
-  // new game events: the finale (water ran out)
+  // new game events: YOU's items (versus: the tag over the taker says it), the finale (water ran out)
   function matchEvents(v, g, demo) {
     for (const e of g.events) {
       if (v.seenEv.has(e)) continue;
       v.seenEv.add(e);
-      if (e.type === 'item' && played(v, e.actor) && !demo) pushMsg(v, 'item', TXT.items[e.item], 'blue');
+      if (e.type === 'item' && played(v, e.actor) && !demo && !v.vs) pushMsg(v, 'item', TXT.items[e.item], 'blue');
       if (e.type === 'finale' && !demo) {
         pushMsg(v, 'finale', TXT.finale(Math.ceil(g.remainingTime() - 1e-8)), 'danger', { dur: 180, sfx: 'buzz' });
         const cur = v.msg.cur;                    // the most urgent line: an open window closes now (6f) to make room
@@ -2089,7 +2178,7 @@
       const clap = GS.stage(v.stage).look === 'gate';
       if (!demo) {
         if (v.zone === 'blue') sayZone(TXT.blue, 'blue', { sfx: clap ? 'clack' : 'capture' });
-        else if (v.zone === 'orange') sayZone(TXT.orange, 'orange', { sfx: clap ? 'clackEnemy' : 'captureEnemy' });
+        else if (v.zone === 'orange') sayZone(TXT.orange, 'orange', { sfx: (clap ? 'clack' : 'capture') + (v.vs ? '' : 'Enemy') });
         else if (v.zone === 'contest') sayZone(TXT.contest, 'std');
         else if (prev !== 'neutral') sayZone(TXT.neutral, 'std');
       }
@@ -2099,25 +2188,26 @@
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
   // line, a stage's own (sand, drop pads, sliding doors, the checkpoint, springs and rain: once; the forest's long-barrel
   // line once YOU holds it; the sky's changes; a tide: its rule once, then each wave as it comes and lands); then keep
-  // the values the next step compares with. Two players: YOU is either of them (an HP line says whose).
+  // the values the next step compares with. Two players: YOU is either of them (an HP line says whose). Versus: only the
+  // lines for both, so no HP line, tutorial hint or long-barrel line.
   function matchThresholds(v, g, demo) {
     const rules = GS.app.rules, C = rules.CONFIG, players = v.pl.map(p => g.actors[p]), living = players.filter(a => a.alive);
     if (!demo && g.state === 'playing') {
       [0, 1].forEach(t => { if (v.prevScores[t] < 25 && g.scores[t] >= 25 && g.scores[t] < C.captureGoal - 1e-8) pushMsg(v, 'cap25', t ? TXT.orange25 : TXT.blue25, TEAMS[t], { prio: MPRIO.capture }); });
       if (v.prevRemain > 15 && v.remaining <= 15 && !v.finale) pushMsg(v, 'left15', TXT.left15, 'std');
-      living.forEach(you => {
+      if (!v.vs) living.forEach(you => {
         const ph = v.actors[you.id].prevHp, hp = you.hp, who = v.coop ? N16(you.id) + ' ' : '';
         if (hp >= ph) return;
         if (hp <= C.weakDamage && ph > C.weakDamage) pushMsg(v, 'lowhp', who + TXT.hp4, 'danger');
         else if (hp <= C.damage && ph > C.damage) pushMsg(v, 'lowhp', who + TXT.hp6, 'danger');
         else if (hp <= 30 && ph > 30) pushMsg(v, 'lowhp', who + TXT.hp30, 'danger');
       });
-      if (v.stage === 'tutorial' && living.length) {   // tutorial-only hints, once each
+      if (v.stage === 'tutorial' && living.length && !v.vs) {   // tutorial-only hints, once each
         if (!v.tips.zone && living.some(you => rules.distance(you, rules.ZONE) <= rules.ZONE.r)) { v.tips.zone = 1; pushMsg(v, 'tip', TXT.hints[0], 'std'); }
         if (!v.tips.pump && living.some(you => you.tapId)) { v.tips.pump = 1; pushMsg(v, 'tip', TXT.hints[1], 'std'); }
         if (!v.tips.water && living.some(you => you.water < 15)) { v.tips.water = 1; pushMsg(v, 'tip', TXT.hints[2], 'std'); }
       }
-      if (v.blocks.length && !v.tips.sand && v.f > CD_MSG) {   // a stage with sand: its hints, once, after the start line
+      if (v.blocks.length && !v.tips.sand && v.f > msgFrom(v)) {   // a stage with sand: its hints, once, after the start line
         v.tips.sand = 1;
         if (v.trees) { pushMsg(v, 'tip', TXT.forest[0], 'std'); if (v.trees.regrow) pushMsg(v, 'sand', TXT.forest[1], 'std'); }
         else pushMsg(v, 'tip', TXT.sand[0], 'std');
@@ -2125,20 +2215,20 @@
       }
       // the forest's long-barrel line, once a living YOU holds it and the start hints have left the queue (a line of the
       // same kind would replace one still waiting there)
-      if (v.trees && !v.tips.long && v.f > CD_MSG && living.some(you => you.weapon === 'long') && !v.msg.q.some(m => m.kind === 'tip' || m.kind === 'sand')) {
+      if (v.trees && !v.vs && !v.tips.long && v.f > msgFrom(v) && living.some(you => you.weapon === 'long') && !v.msg.q.some(m => m.kind === 'tip' || m.kind === 'sand')) {
         v.tips.long = 1; pushMsg(v, 'long', TXT.forest[2], 'std');
       }
-      if (g.pads.length && !v.tips.drop && v.f > CD_MSG) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
+      if (g.pads.length && !v.tips.drop && v.f > msgFrom(v)) { v.tips.drop = 1; pushMsg(v, 'tip', TXT.drop, 'std'); }
       // a stage's two hints TXT[k], once: the first as a tip, the second as a line of its own kind k (MPRIO)
       const stageHints = k => {
-        if (!v.tips[k] && v.f > CD_MSG) { v.tips[k] = 1; pushMsg(v, 'tip', TXT[k][0], 'std'); pushMsg(v, k, TXT[k][1], 'std'); }
+        if (!v.tips[k] && v.f > msgFrom(v)) { v.tips[k] = 1; pushMsg(v, 'tip', TXT[k][0], 'std'); pushMsg(v, k, TXT[k][1], 'std'); }
       };
       if (v.doors.length) stageHints('door');                      // sliding doors
       if (GS.stage(v.stage).look === 'gate') stageHints('gate');   // the checkpoint
       if (v.springs) stageHints('spring');                         // springs
       if (v.rain) stageHints('rain');                              // rain
       const rain = g.rain, sky = v.rain;
-      if (rain && v.f > CD_MSG) {
+      if (rain && v.f > msgFrom(v)) {
         // each step of the sky as it nears and begins, and the marks' tip once
         if (rain.warning && sky.warned !== rain.step + 1) {
           sky.warned = rain.step + 1;
@@ -2152,7 +2242,7 @@
         if (rain.bolts && !v.tips.bolt) { v.tips.bolt = 1; pushMsg(v, 'bolt', TXT.bolt.tip, 'std'); }
       }
       const tide = g.tide;
-      if (tide && v.f > CD_MSG) {
+      if (tide && v.f > msgFrom(v)) {
         // a stage with a tide: its rule once at the start; as each wave is shown coming, where it comes (the line
         // never stays up once the wave is there, see msgStep) and its sound; a crash as it reaches its pool; spray and
         // FULL! as it lands on the far shore. v.waves (syncView, just before) holds each pool's side and x.
@@ -2192,8 +2282,22 @@
     if (!demo && !v.hurry && g.state === 'playing' && v.remaining <= 15) { v.hurry = true; if (GS.bgm) GS.bgm.hurry(true); }
   }
 
+  // Versus: each view follows its player and, once they are down, a living mate of theirs (that one while it lives).
+  function cameraVs(v, snap) {
+    const C = VS_CAM, A = v.actors, ready = v.kind === 'countdown' && v.f < CD_GO;
+    v.views.forEach((vw, p) => {
+      const was = vw.follow, mate = A.find(a => a.alive && a.team === vw.team);
+      if (!A[was].alive && mate) { vw.follow = mate.id; vw.wedge = null; }
+      const a = A[vw.follow], lead = a.charge > 0 ? 64 : 22, cam = vw.cam;
+      const tx = camTarget(a, lead)[0], ty = a.y - (ready ? CD_ROWS[p] : C.row - clamp(Math.sin(a.ang) * lead, -C.lead, C.lead));
+      if (snap) { cam.x = clamp(R(tx), 0, C.max.x); cam.y = clamp(R(ty), 0, C.max.y); } else easeCam(cam, tx, ty, C.max, C.hold);
+      if (vw.follow === vw.id) cam.y = clamp(clamp(cam.y, Math.ceil(a.y - C.keep[1]), F(a.y - C.keep[0])), 0, C.max.y);
+    });
+  }
+
   // the live camera leads further (64px) while the followed actor charges the long barrel; snap: no easing
   function cameraReal(v, snap) {
+    if (v.views) { cameraVs(v, snap); return; }
     const P = v.kind === 'spectate' ? [] : v.pl.map(i => v.actors[i]).filter(a => a.alive);
     if (v.coop && P.length === 1) v.follow = P[0].id;   // one of the two is down: the other's camera
     if (!v.coop || P.length < 2) {
@@ -2202,7 +2306,7 @@
       easeCam(v.cam, tx, ty);
       return;
     }
-    // Two players: midway between the points each one's own camera would centre, and always where both stand inside
+    // Co-op: midway between the points each one's own camera would centre, and always where both stand inside
     // COOP_VIEW's margins (the eased camera too). Before GO the upper one stands just under the countdown window.
     const [a, b] = P, M = COOP_VIEW, T = P.map(q => camTarget(q, q.charge > 0 ? 64 : 22));
     const lo = [Math.max(a.x, b.x) + M.r - 255, Math.max(a.y, b.y) + M.b - (FY1 - FY0)];
@@ -2215,6 +2319,15 @@
     v.cam.x = clamp(inside(v.cam.x, 0), 0, CAM_MAX.x); v.cam.y = clamp(inside(v.cam.y, 1), 0, CAM_MAX.y);
   }
 
+  // Versus: the mouse is out of play, for either both have the keyboard (it would be one's alone) or a pad each; with one
+  // pad, the second player's, the first has it as in co-op.
+  const noMouse = (v, input) => !!v.vs && input.padCount !== 1;
+  const padsHeld = () => Math.min(2, GS.input.padCount);   // how many of the two hold a pad (real.pads: the last count)
+  // the map point under the mouse (versus: no further down than the first player's view)
+  function pointerAim(v, ptr) {
+    return { x: ptr.x + v.cam.x, y: (v.views ? clamp(ptr.y, FY0, v.views[0].y1) : ptr.y) - FY0 + v.cam.y };
+  }
+
   // A player's input -> the game's control (p: 0, 1). Mouse (the first player's): ROM point -> world (camera), left =
   // fire (hold = long charge). Touch (shell: left half stick, right half fire): the stick also aims while it is steered.
   // No mouse yet, the second player's keys, a pad without its right stick: the way they walk aims, like the stick; a
@@ -2223,10 +2336,10 @@
   // steering with the keys and no mouse motion or button, the keys aim again until the mouse is used; every new
   // round starts with key aim (enterReal).
   function readControl(v, input, p) {
-    const app = GS.app, g = app.game, you = g.actors[p], va = v.actors[p], ptr = input.pointer;
-    const c = input.control(p, v.pl.length), steer = Math.hypot(c.x, c.y) > 0.05;
+    const app = GS.app, g = app.game, you = g.actors[v.pl[p]], va = v.actors[v.pl[p]], ptr = input.pointer, off = noMouse(v, input);
+    const c = input.control(p, v.pl.length, off), steer = Math.hypot(c.x, c.y) > 0.05;
     if (p === 0) {
-      if (ptr.type !== 'mouse' || c.aim) { real.mouseAim = false; real.mouseIdle = 0; }
+      if (ptr.type !== 'mouse' || c.aim || off) { real.mouseAim = false; real.mouseIdle = 0; }
       else if (ptr.inside && (ptr.moved || ptr.justDown || c.mouse || input.fire)) { real.mouseAim = true; real.mouseIdle = 0; }
       else if (real.mouseAim && steer && ++real.mouseIdle >= MOUSE_IDLE_KEYS) { real.mouseAim = false; real.mouseIdle = 0; }
     }
@@ -2234,8 +2347,8 @@
     if (!you.alive) { if (p === 0) v.userAim = null; va.assistId = -1; return {}; }
     let direction = null, cursor = null;
     if (mouse) {
-      const mx = ptr.x + v.cam.x, my = ptr.y - FY0 + v.cam.y;
-      v.userAim = { x: mx, y: my }; cursor = { x: mx / SC, y: my / SC };
+      const m = v.userAim = pointerAim(v, ptr);
+      cursor = { x: m.x / SC, y: m.y / SC };
       direction = Math.atan2(cursor.y - you.y, cursor.x - you.x);
     } else {
       if (p === 0) v.userAim = null;
@@ -2259,7 +2372,7 @@
       countdownCues(v, f);
       if (f === CD_GO) {
         g.start();
-        v.pl.forEach(p => { if (real.pending[p]) { g.selectWeapon(g.actors[p], real.pending[p]); real.pending[p] = null; } });   // picked during 3-2-1
+        v.pl.forEach((id, p) => { if (real.pending[p]) { g.selectWeapon(g.actors[id], real.pending[p]); real.pending[p] = null; } });   // picked during 3-2-1
         if (GS.bgm) GS.bgm.scene('battle');     // BGM 03 hits with GO (the state is still countdown until CD_END)
       }
       app.countdown = f < CD_GO ? Math.max(0, (CD_GO - Math.max(CD_COUNT, f)) / 60) : -1;
@@ -2267,22 +2380,22 @@
       return;
     }
     const idle = real.lock > 0 || v.kind === 'demo' || g.autopilot;
-    const ctl = v.pl.map(p => (idle ? {} : readControl(v, input, p)));
+    const ctl = v.pl.map((id, p) => (idle ? {} : readControl(v, input, p)));
     if (g.state === 'playing') g.update(1 / 60, ctl);
     syncView(v);
-    v.pl.forEach(p => { v.actors[p].pumpNear = pumpNear(g, ctl[p], p); });
+    v.pl.forEach((id, p) => { v.actors[id].pumpNear = pumpNear(g, ctl[p], id); });
     processMatch(v);
-    if (v.kind === 'countdown' && v.f === CD_MSG) pushMsg(v, 'start', TXT.start, 'std');
+    if (v.kind === 'countdown' && v.f === msgFrom(v)) pushMsg(v, 'start', TXT.start, 'std');
     if (v.kind === 'demo' && v.f % 120 === 1) pushMsg(v, 'tip', TXT.demo[F(v.f / 120) % 4], 'std');
     msgStep(v);
     const m = v.msg.cur; if (m && m.kind === 'finale' && m.t === 12) v.ev.push({ sfx: 'buzz' });   // finale: buzz x2
     glintStep(v);
-    if (v.kind === 'spectate') pickFollow(v);
+    if (v.kind === 'spectate' && !v.views) pickFollow(v);
     const ha = hudActor(v);
     if (v.hpShown < ha.hp) v.hpShown = ha.hp; else if (v.hpShown > ha.hp) v.hpShown = Math.max(ha.hp, v.hpShown - 0.75);
     cameraReal(v);
-    v.pl.forEach(p => {                         // each player's own HP trail and aim-assist mark
-      const a = v.actors[p];
+    v.pl.forEach(id => {                        // each player's own HP trail and aim-assist mark
+      const a = v.actors[id];
       a.hpShown = a.hpShown < a.hp ? a.hp : Math.max(a.hp, a.hpShown - 0.75);
       if (a.assistId !== a.lockId) { a.lockId = a.assistId; a.lockF = v.f; }
     });
@@ -2312,6 +2425,10 @@
   function endInfo(g) {
     const w = g.winner, r = g.reason;
     const E = (kind, banner, x, sub, set, drop) => ({ kind, banner, x, sub, set: set || 'H0', drop: !!drop });
+    if (g.versus && w != null) {                // versus: a win's banner whoever won, and the team that did
+      const won = endInfo({ winner: 0, reason: r });
+      return won && Object.assign(won, { sub: TXT.vsWin[w], tone: TEAMS[w] });
+    }
     if (r === '全滅') return w === 0 ? E('end-final', 'FINAL SPLASH!', 24, 'あいてを ぜんめつ!', 'H3') : w === 1 ? E('end-set', 'GAME SET', 64, 'なかまが ぜんめつ…') : E('end-draw', 'DRAW GAME', 56, 'りょうチーム ぜんめつ', 'H0', true);
     if (r === '陣地を30秒確保') return w === 0 ? E('end-set', 'GAME SET!', 56, '陣地を 30秒 確保!') : E('end-set', 'GAME SET', 64, '陣地を 30秒 とられた…');
     if (r === 'タイムアップ' || r === '最終局面終了') {
@@ -2320,18 +2437,24 @@
     }
     return null;
   }
-  const outcomeOf = g => (g.winner === 0 ? 'win' : g.winner === 1 ? 'lose' : 'draw');
+  const outcomeOf = g => (g.winner == null ? 'draw' : g.winner === 0 || g.versus ? 'win' : 'lose');   // (versus: a win whoever's)
+  // the field dims once BLUE has lost; in versus the loser's view does
+  function dimLoser(v, g) {
+    v.dim = v.vs ? g.winner != null : g.winner === 1;
+    v.dimRows = v.vs && v.dim ? [VS_VIEWS[1 - g.winner].y0, VS_VIEWS[1 - g.winner].y1] : null;
+  }
 
   function goRealEnd(v) {
     const app = GS.app, g = app.game, E = endInfo(g) || endInfo(MOCK_END['end-timeup']);
-    v.endE = E; v.kind = E.kind; v.dim = g.winner === 1; v.msg.q = []; v.msg.cur = null; v.stop = 0;
+    v.endE = E; v.kind = E.kind; dimLoser(v, g); v.msg.q = []; v.msg.cur = null; v.stop = 0;
     app.countdown = -1;
     app.recordResult();                         // once per round (idle-safe); a later R cannot lose the decided result
     GS.go('play', E.kind, { live: true, cont: true });
   }
   function enterSpectate(v) {
-    v.kind = 'spectate'; v.follow = 0; v.wedge = null; v.userAim = null; pickFollow(v);
-    v.pl.forEach(p => { v.actors[p].assistId = -1; });
+    v.kind = 'spectate'; v.userAim = null;
+    if (!v.views) { v.follow = 0; v.wedge = null; pickFollow(v); }   // (versus: the views follow mates by themselves, see cameraVs)
+    v.pl.forEach(id => { v.actors[id].assistId = -1; });
     v.msg.q = v.msg.q.filter(m => m.kind !== 'lowhp' && m.kind !== 'tip' && m.kind !== 'long');   // YOU's own warnings are stale now
     const cur = v.msg.cur;
     if (cur && (cur.kind === 'lowhp' || cur.kind === 'tip') && cur.t < cur.dur + 6) cur.t = cur.dur + 6;
@@ -2343,16 +2466,16 @@
   // 'playing', so during 3-2-1 (before game.start at GO) the pick waits in real.pending; HUD and deck show it at once,
   // as in the mock.
   function cycleWeapon(v, p) {
-    const app = GS.app, g = app.game, you = g.actors[p], W = app.rules.WEAPONS;
+    const app = GS.app, g = app.game, you = g.actors[v.pl[p]], W = app.rules.WEAPONS;
     const next = id => W[(W.findIndex(w => w.id === id) + 1) % W.length].id;
     if (g.state === 'ready' && v.kind === 'countdown') { real.pending[p] = next(plWeapon(p)); GS.sfx('cursor'); }
     else if (g.selectWeapon(you, next(you.weapon))) GS.sfx('cursor');
     else return;
-    v.actors[p].wsel = plWeapon(p);
+    v.actors[v.pl[p]].wsel = plWeapon(p);
     v.weapon = Math.max(0, WEAP.indexOf(youWeapon()));
     syncDeckWeapon(v);
   }
-  // the deck's weapon button shows YOU's weapon, in spectate the followed ally's (the one the HUD shows)
+  // the deck's weapon button shows YOU's weapon, in spectate the followed ally's (the one the HUD shows; versus: 1P's)
   function syncDeckWeapon(v) {
     if (v.kind !== 'countdown' && v.kind !== 'normal' && v.kind !== 'spectate') return;
     const w = v.kind === 'spectate' ? hudWeapon(v) : youWeapon();
@@ -2378,10 +2501,11 @@
       if (st !== 'countdown' && ENDS.indexOf(st) < 0 && app.game.state === 'ready') app.game.start();   // demo / direct entry
       app.countdown = st === 'countdown' ? 3 : -1;
     } else { real.v.kind = st; if (p.resume) real.lock = 10; }   // back from pause: 10f without input
+    real.pads = padsHeld();
     if (ENDS.indexOf(st) >= 0) {
       if (!real.v.endE) {
         real.v.endE = endInfo(app.game) || endInfo(MOCK_END[st]);
-        real.v.dim = app.game.winner === 1;
+        dimLoser(real.v, app.game);
       }
       // The end timing counts from the decision. goRealEnd (cont) enters inside the deciding step, whose frame already
       // shows the end at 0, and the screen's first update then runs with t = 0 again: the end clock starts at 1
@@ -2401,8 +2525,13 @@
     else {
       if (input.pressed('pause')) { goRealPause(); return; }
       // (two players: not while one of them plays, R sits among the first player's keys; the pause menu restarts)
-      if (input.pressed('restart') && !(v.coop && v.kind !== 'spectate')) { app.retry(); return; }
-      if (v.kind !== 'spectate') v.pl.forEach(p => { if (input.weaponPressed(p, v.pl.length)) cycleWeapon(v, p); });
+      if (input.pressed('restart') && !(v.two && v.kind !== 'spectate')) { app.retry(); return; }
+      if (v.kind !== 'spectate') v.pl.forEach((id, p) => { if (input.weaponPressed(p, v.pl.length, noMouse(v, input))) cycleWeapon(v, p); });
+    }
+    if (v.vs && v.kind !== 'spectate' && padsHeld() !== real.pads) {
+      // a pad went: the one left would play the other player
+      if (padsHeld() < real.pads) { goRealPause(); GS.shell.toast('コントローラーが はずれました'); return; }
+      real.pads = padsHeld(); GS.shell.syncLegend();   // one came: its hints
     }
     if (v.stop > 0) v.stop--;                   // hit stop: hold the match, keep drawing
     else stepReal(v, input);
@@ -2447,17 +2576,17 @@
   // How player p's aim shows: 'mouse' (the crosshair on the cursor), 'assist' (the range guide along the way they face,
   // and the aim assist's mark) or null: one player on a PC sees none until they use a pad or the fire key.
   function aimMode(v, p) {
-    if (!GS.app.game.actors[p].alive) return null;
+    if (!GS.app.game.actors[v.pl[p]].alive) return null;
     if (p === 0 && real.mouseAim) return 'mouse';
-    return v.coop || real.guide[p] || GS.state.layout !== 'pc' || GS.state.touch ? 'assist' : null;
+    return v.two || real.guide[p] || GS.state.layout !== 'pc' || GS.state.touch ? 'assist' : null;
   }
   function drawRealLive(L, v) {
     const k = v.kind, g = GS.app.game;
     let aim = null;
     if (k !== 'demo' && k !== 'spectate' && !(k === 'countdown' && v.f < CD_GO) && !g.autopilot) {
-      aim = v.pl.map(p => aimMode(v, p));
+      aim = v.pl.map((id, p) => aimMode(v, p));
       // the crosshair stays on the cursor even when the camera moved
-      if (aim[0] === 'mouse') { const p = GS.input.pointer; v.userAim = { x: p.x + v.cam.x, y: p.y - FY0 + v.cam.y }; }
+      if (aim[0] === 'mouse') v.userAim = pointerAim(v, GS.input.pointer);
     }
     drawScene(L, v, { aim, youTag: k === 'countdown' && v.f < CD_GO });
     if (k === 'countdown' && v.f < CD_END) drawCountdown(L, v);
@@ -2470,7 +2599,7 @@
     else drawRealLive(L, v);
   }
   // spectate keeps the play deck (stick / fire pads / weapon button), as deck(st) does on the mock path; a dead YOU's input is
-  // dropped by readControl, and the weapon button shows the followed ally's weapon
+  // dropped by readControl (the weapon button: see syncDeckWeapon)
   function realDeck(st) {
     if (st === 'pause') return { type: 'menu' };
     if (ENDS.indexOf(st) >= 0 || st === 'demo') return { type: 'none' };
@@ -2504,11 +2633,18 @@
     pc: 'WASD／矢印：いどう ／ マウス：ねらう ／ 左クリック：うつ（ロングは長おし） ／ E・右クリック：ぶき ／ Esc：ポーズ ／ R：すぐやりなおし',
     touch: '左半分で いどう・右半分で うつ・ぶきボタンで きりかえ',
   };
-  // two players (a pad takes the place of a player's keys: core.js padFor)
+  // co-op (a pad takes the place of a player's keys: core.js padFor)
   const LEGEND_PLAY2 = {
     pc: '1P ／ WASD：いどう ／ マウス：ねらう ／ 左クリック・F：うつ ／ E：ぶき ／ 2P ／ 矢印：いどう ／ Enter：うつ ／ /：ぶき ／ Esc：ポーズ',
     touch: LEGEND_PLAY.touch,
   };
+
+  // versus, by the pads in hand (padsHeld): none, one (the second player's), one each
+  const LEGEND_VS = [
+    '1P ／ WASD：いどう・ねらう ／ F・Space：うつ ／ E：ぶき ／ 2P ／ 矢印：いどう・ねらう ／ Enter：うつ ／ /：ぶき ／ Esc：ポーズ',
+    '1P ／ WASD：いどう ／ マウス：ねらう ／ 左クリック・F：うつ ／ E：ぶき ／ 2P ／ コントローラー：A うつ・X ぶき ／ Esc・START：ポーズ',
+    '1P・2P ／ スティック：いどう・ねらう ／ A：うつ ／ X：ぶき ／ START：ポーズ',
+  ];
 
   GS.registerScreen('play', {
     title: 'プレイ',
@@ -2572,7 +2708,8 @@
       if (st === 'demo') return { pc: 'Enter・クリック：タイトルへ', touch: 'がめんに タッチで タイトルへ' };
       if (ENDS.indexOf(st) >= 0) return { pc: '', touch: '' };
       if (st === 'spectate') return { pc: 'Esc：ポーズ ／ R：すぐやりなおし', touch: 'なかまを おうえん中' };
-      return real.active && real.v && real.v.coop ? LEGEND_PLAY2 : LEGEND_PLAY;
+      const v = real.active && real.v;
+      return v && v.vs ? { pc: LEGEND_VS[padsHeld()], touch: LEGEND_PLAY.touch } : v && v.coop ? LEGEND_PLAY2 : LEGEND_PLAY;
     },
     // BGM (js/bgm.js): silent 3-2-1; BGM 03 from GO (stepReal asks at CD_GO; and in the demo) through play and
     // spectate; held in pause and going on from there; cut at the decision (the jingle follows)

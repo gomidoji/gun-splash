@@ -61,16 +61,23 @@ PCでは、F／スペースでも撃てます（マウスを使わないとき�
 
 ### ふたりで あそぶ（2人プレイ）
 
-タイトルの「ふたりで あそぶ」をえらぶと、1つの画面で2人いっしょに遊べます（1P＋2P＋仲間のBOT1体 対 BOT3体）。2人は、同じ画面に入る距離までしか離れられません。
+タイトルの「ふたりで あそぶ」をえらぶと、1つの画面で2人いっしょに遊べます。モードは2つです。
+
+- **きょうりょく**：2人が同じチームになって、BOTと戦います（1P＋2P＋仲間のBOT1体 対 BOT3体）。2人は、同じ画面に入る距離までしか離れられません。
+- **たいせん**：1P（BLUE）と2P（ORANGE）が、BOTを2体ずつ連れて戦います。ルールは1人で遊ぶときと同じです。画面は上下に分かれ、上が1P、下が2Pです。スペシャルステージ以外は、はじめからどのステージもえらべます。結果は保存されず、ステージの進みぐあいも変わりません（ゲームを開いているあいだだけ、1Pと2Pの勝ち数を数えます）。
+
+操作は、どちらのモードも次のとおりです。
 
 | | 1P | 2P |
 |---|---|---|
 | 移動 | WASD | 矢印キー |
-| ねらう | マウス | 移動の向き（自動で照準補正） |
+| ねらう | マウス（※） | 移動の向き（自動で照準補正） |
 | うつ | 左クリック／F／スペース | Enter |
 | 武器を切り替え | E／右クリック | / |
 
 ゲームパッドは、1つなら2Pが、2つなら1Pと2Pが使います。キーボードかゲームパッドが必要です（タッチ操作だけでは遊べません）。
+
+※「たいせん」でマウスを使えるのは、ゲームパッドが1つ（2Pが使います）のときの1Pだけです。2人ともキーボードで遊ぶときは、公平になるようにマウスは使えず、1Pも移動の向きへ撃ちます。
 
 ## 開発
 
@@ -229,16 +236,23 @@ On a PC, F or Space also shoots (without the mouse, you shoot the way you move).
 
 ### Two players
 
-Pick [ふたりで あそぶ] (play together) on the title menu to play with two players on one screen (1P + 2P + one bot ally against three bots). The two players cannot move further apart than one screen shows.
+Pick [ふたりで あそぶ] (play together) on the title menu to play with two players on one screen. There are two modes:
+
+- **[きょうりょく] (co-op)**: the two of you are on one team against the bots (1P + 2P + one bot ally against three bots). The two players cannot move further apart than one screen shows.
+- **[たいせん] (versus)**: 1P (BLUE) and 2P (ORANGE) play against each other, each with two bot allies, by the same rules as a one-player match. The screen is split: 1P's view above, 2P's below. Every stage but the special one is open from the start. Results are not saved and do not change your stage progress; a tally of each player's wins is kept while the game is open.
+
+The controls in both modes:
 
 | | 1P | 2P |
 |---|---|---|
 | Move | WASD | Arrow keys |
-| Aim | Mouse | Your movement direction (with aim assist) |
+| Aim | Mouse (*) | Your movement direction (with aim assist) |
 | Shoot | Left click / F / Space | Enter |
 | Switch weapon | E / right click | / |
 
 With one gamepad, 2P uses it; with two, 1P and 2P do. Two players need a keyboard or gamepads (touch alone is not enough).
+
+(*) In versus, 1P can use the mouse only when there is one gamepad (which 2P uses). When both of you play on the keyboard, the mouse is off to keep it fair, and 1P shoots the way they move, too.
 
 ### Development
 

@@ -3,23 +3,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Game, CONFIG, COOP, ZONE } from '../src/game.mjs';
 import { romChars, romWidth } from '../fonts.mjs';
-import { quietGame, conserved, near } from './helpers.mjs';
+import { apart, quietGame, conserved, near } from './helpers.mjs';
 
 const dt = 1 / 60;
 const pose = g => g.actors.map(a => [a.x, a.y, a.hp, a.water, a.alive, a.weapon, a.stats.shots]);
-// A two-player game on the stage-less layout, started, every bot standing still.
-function coopGame(seed = 42, stageId = null) {
-  const g = new Game(seed, stageId, 2);
-  g.botControl = a => ({ x: 0, y: 0, aim: a.aim, shoot: false });
-  g.start();
-  return g;
-}
-// Both players in the open strip along the top of the stage-less layout, the bots out of the way in a corner.
-function apart(g, x0, x1, y = 80) {
-  g.actors.forEach((a, i) => Object.assign(a, { x: 60 + i * 30, y: 650 }));
-  Object.assign(g.actors[0], { x: x0, y });
-  Object.assign(g.actors[1], { x: x1, y });
-}
+const coopGame = () => quietGame(42, null, 2);
 
 test('a game has one player unless it is made with two: then actors 0 and 1 are played, on the same team', () => {
   const one = new Game(1, 'tutorial'), two = new Game(1, 'tutorial', 2);
@@ -239,7 +227,6 @@ test('the menus offer two players, and the demo stays a one-player round', async
   assert.deepEqual(menu.map(i => i[0]), ['start', 'start2', 'manual', 'option']);
   assert.deepEqual(lab.map(i => i[0]), ['play', 'play2', 'manual']);
   for (const [, label] of [...menu, ...lab]) await fitsRom(label);
-  assert.match(title, /GS\.app\.players = id === 'start2' \? 2 : 1;/);
-  assert.match(title, /GS\.app\.players = id === 'play2' \? 2 : 1;/);
-  assert.match(app, /game\.reset\(newSeed\(\), stageId, app\.demo \? 1 : app\.players\)/);
+  // (who plays after each of them: tests/versus-menus.test.mjs)
+  assert.match(app, /game\.reset\(newSeed\(\), stageId, app\.demo \? 1 : app\.players, !app\.demo && app\.versus\)/);
 });

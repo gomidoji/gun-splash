@@ -569,14 +569,19 @@
     if (!curId && shellReady && location.hash.split('/')[0] === '#' + id) setTimeout(routeFromHash, 0);
   };
   GS.shell.onFontChange = function () { GS.shell.toast('ドットフォントを読みこみました'); drawLauncher(); };
+  // the key hints of the screen's state (play asks again when a versus player takes up a pad)
+  GS.shell.syncLegend = function () {
+    const def = GS.screens[curId] || {};
+    legend = Object.assign({ pc: '', touch: '' }, (def.legend && safeCall(() => def.legend(curState), null)) || {});
+    renderLegend();
+  };
   // called by GS.go before def.enter(): reset per-screen chrome so enter() may set its own cursor
   GS.shell.beforeEnter = function () { rom.style.cursor = ''; };
   GS.shell.onGo = function (id, st, def) {
     curId = id; curState = st;
     const spec = (def.deck && safeCall(() => def.deck(st), null)) || { type: 'none' };
     GS.shell.setDeck(spec);
-    legend = Object.assign({ pc: '', touch: '' }, (def.legend && safeCall(() => def.legend(st), null)) || {});
-    renderLegend();
+    GS.shell.syncLegend();
     const label = (def.labels && def.labels[st]) || st || '';
     rom.setAttribute('aria-label', 'ゲーム画面：' + (def.title || id) + (label ? ' ' + label : ''));
     syncTopbar(); markMock();

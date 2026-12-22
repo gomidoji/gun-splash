@@ -12,6 +12,8 @@
  * the outcome. The same rules then build the pages. Page turns carry the data set (params.src), so the snapshot
  * is read once per match. Menu / R call GS.app.retry() / toStageSelect() / toTitle(). Without params.live
  * (MOCK panel, #hash with ?mock=1, GS.still for the manual) every state stays the scripted mock.
+ * たいせん (a versus match, snapshot.versus): win-1..3 whichever player won, draw-1..3 after a draw. The heading, the
+ * title stamp and the tip are the winner's, and the players' tally takes the record's place.
  *
  * Timing: every page has its own clock `et` (frames). The first input during a page's animation jumps
  * `et` to the page's final state, the next input turns the page (pageOut 8f + pageIn 8f). Page 1 turns by
@@ -49,12 +51,17 @@
   // =====================================================================
   // data (GS.MOCK.result) and the result rules
   // =====================================================================
+  const TAG_SET = { '1P': 'H7', '2P': 'H8' };   // たいせん: the players' colours
   const HEAD = {
     win: { text: 'YOU WIN!', x: 64, set: 'H3', drop: false },
     lose: { text: 'YOU LOSE', x: 64, set: 'H0', drop: false },
     draw: { text: 'DRAW GAME', x: 56, set: 'H0', drop: true },
+    // たいせん: the winner's (their tag in their colour)
+    '1P': { text: '1P WIN!', x: 72, set: 'H3', drop: false },
+    '2P': { text: '2P WIN!', x: 72, set: 'H3', drop: false },
   };
-  const SUB = { blue: ['ブルーチームの かち!', 'H1'], orange: ['オレンジチームの かち…', 'H2'], none: ['ひきわけ ごかくの しょうぶ', 'H0'] };
+  const SUB = { blue: ['ブルーチームの かち!', 'H1'], orange: ['オレンジチームの かち…', 'H2'], none: ['ひきわけ ごかくの しょうぶ', 'H0'],
+    orangeVs: ['オレンジチームの かち!', 'H2'] };   // (たいせん: nobody's loss to sigh at)
   const REASON = { zone: '陣地30秒確保で 決着', wipe: 'ぜんめつで 決着', timeup: 'タイムアップで 決着', dry: '水ぎれで タイムアップ' };
   const TITLE_RULES = [
     [p => p.ko >= 2, ['しぶきの', 'めいじん']],
@@ -91,7 +98,7 @@
   }
 
   function commentFor(o, D) {
-    if (o === 'win') return 'やった! チームの しょうり!';
+    if (o === 'win') return D.versus ? 'みごとな しょうり!' : 'やった! チームの しょうり!';
     if (o === 'draw') return 'つぎの 一戦で けっちゃくを';
     const own = D.capture[D.youTeam], opp = D.capture[other(D.youTeam)];
     if (own >= 25) return 'あと ' + fx1(30 - own) + '秒 とどかなかった';
@@ -106,7 +113,10 @@
     if (you.capture < 2) return 'ほきゅうしたら 中央へ!';
     return 'はやめに 陣地へ もどろう';
   }
+  // たいせん: the winner's tip, said to them by their tag; after a draw one for both
+  function tipVs(o, you) { return o === 'draw' ? 'どちらも いい うでまえ!' : you.name8 + ' ' + tipFor(o, you); }
   function titleFor(you) { for (const [test, lines] of TITLE_RULES) if (test(you)) return lines; return ['', '']; }
+  const titleRank = you => TITLE_RULES.findIndex(([test]) => test(you));   // 0: the best title
   function check(o, what, mine, theirs) {
     if (theirs == null) return;
     const a = Array.isArray(mine) ? mine.join('/') : mine, b = Array.isArray(theirs) ? theirs.join('/') : theirs;
@@ -161,10 +171,14 @@
     // two players (both rows are marked): one record of the pair for the title and the tip, their numbers added and
     // the longer of their stays in the zone
     const selves = players.filter(p => p.self), add = k => selves.reduce((n, p) => n + (+p[k] || 0), 0);
-    const you = selves.length > 1
+    // たいせん: whose title page 3 shows (by): the winner's, after a draw that of the one with the better title, or of both
+    // when it is the same (the tip: tipVs)
+    const best = Math.min(...selves.map(titleRank));
+    const by = M.versus ? selves.filter(p => (M.winner ? p.team === M.winner : titleRank(p) === best)) : [];
+    const you = by[0] || (selves.length > 1
       ? { team: selves[0].team, ko: add('ko'), hit: add('hit'), shot: add('shot'), weak: add('weak'), refilled: add('refilled'), capture: Math.max(...selves.map(p => +p.capture || 0)) }
-      : selves[0] || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' };
-    const D = { o, variant: variant || null, players, you, selves, youTeam: you.team || 'blue' };
+      : selves[0] || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' });
+    const D = { o, variant: variant || null, players, you, selves, youTeam: you.team || 'blue', versus: !!M.versus, by: by.map(p => p.name8) };
     D.stage = M.stage && M.stage.id ? M.stage.id : null;   // the stage played (live only)
     D.winner = o === 'draw' ? null : o === 'win' ? D.youTeam : other(D.youTeam);
     D.capture = Object.assign({ blue: 0, orange: 0 }, M.capture || {});
@@ -172,12 +186,13 @@
     D.time = M.time == null ? 90 : M.time;
     D.reason = M.reason || 'timeup';
     D.reasonText = M.reasonText || REASON[D.reason] || REASON.timeup;
-    const sub = SUB[D.winner || 'none'];
+    D.head = D.versus && D.winner ? you.name8 : o;   // HEAD's key
+    const sub = SUB[D.versus && D.winner === 'orange' ? 'orangeVs' : D.winner || 'none'];
     D.sub = sub[0]; D.subSet = sub[1];
     D.comment = commentFor(o, D);
     // a win that opened the next stage (live: M.opened, its id) says so in gold in place of the tip
     const opened = M.opened ? GS.stage(M.opened) : null;
-    D.tip = opened ? opened.levelRom + 'が あそべる!' : tipFor(o, you);
+    D.tip = opened ? opened.levelRom + 'が あそべる!' : D.versus ? tipVs(o, you) : tipFor(o, you);
     D.tipSet = opened ? 'H3' : 'H0';
     D.titleLines = titleFor(you);
     check(ck, 'sub', D.sub, M.sub); check(ck, 'comment', D.comment, M.comment); check(ck, 'tip', D.tip, M.tip); check(ck, 'title', D.titleLines, M.titleLines);
@@ -208,6 +223,7 @@
     D.recordScore = rec.length ? wins + '-' + losses : '';
     D.record = rec.slice(-Math.max(1, RECORD_CELLS - 1 - D.recordScore.length)).map(r => MARK[r] || '');
     if (!rec.length && M.recordText) { D.record = Array.from(String(M.recordText).split(' ')[0]); D.recordScore = String(M.recordText).split(' ')[1] || ''; }
+    D.tally = M.versus ? Object.assign({ p1: 0, p2: 0, draw: 0 }, M.tally) : null;
     D.p3Final = P3.TIP + Array.from(D.tip).length * 2;
     return D;
   }
@@ -219,14 +235,16 @@
   const count = (v, max) => GS.clamp(R(+v || 0), 0, max);   // the table has 2 (KO) / 3 digits
   // GS.app.resultSnapshot() (+ session.record) -> a data set in the GS.MOCK.result format for data().
   // Rows: BLUE (team 0) then ORANGE (team 1), by id. Names: game.mjs actor names ('YOU', 'アオ', ...) -> GS.NAME16 / NAME8.
-  // Two players (snap.players 2): both are marked, under their own names ('1P', '2P').
+  // Two players (snap.players 2): both are marked, under their own names ('1P', '2P'). A versus match (snap.versus) is a
+  // win whoever took it, with its winner's team and the players' tally; the record is not theirs.
   function liveSource(snap, record) {
     snap = snap || {};
     const two = snap.players === 2;
     const acts = (snap.actors || []).slice().sort((a, b) => (a.team - b.team) || (a.id - b.id));
     const human = acts.find(a => a.human) || acts.find(a => a.id === 0) || acts[0] || { team: 0 };
     const winner = snap.winner == null ? null : +snap.winner;
-    const outcome = winner === null ? 'draw' : winner === human.team ? 'win' : 'lose';
+    const versus = two && !!snap.versus;
+    const outcome = winner === null ? 'draw' : versus || winner === human.team ? 'win' : 'lose';
     const byCapture = winner !== null && snap.reason !== '全滅';
     const sc = snap.scores || [0, 0], w = snap.water || {};
     // Both teams are cut down like the HUD. Only when the capture decided the match (30 s, time up, final phase)
@@ -248,7 +266,7 @@
     });
     if (snap.reason && !REASON_OF[snap.reason]) GS.warnOnce('result:reason' + snap.reason, '[result] unknown game.reason', JSON.stringify(snap.reason), '-> タイムアップ');
     return {
-      live: true, outcome, stage: snap.stage || null, players, record: (record || []).slice(),
+      live: true, outcome, stage: snap.stage || null, players, record: versus ? [] : (record || []).slice(),
       reason: REASON_OF[snap.reason] || 'timeup', time: GS.clamp(tenth(snap.time), 0, 99.9),
       capture: { blue: Math.min(99.9, cap[0]), orange: Math.min(99.9, cap[1]) },
       // the raw scores, for the comment '確保タイム {差}秒の さ…' (the real gap, not the gap of the shown numbers)
@@ -257,6 +275,7 @@
       water: { shot: +w.used || 0, spilled: +w.discarded || 0, tank, left: +w.remaining || 0, total: R(+w.initial || 0) || 1200 },
       jingle: null,
       opened: snap.opened || null,   // the stage this win opened (GS.app stage progress)
+      ...(versus && { versus, winner: TEAM_OF[winner] || null, tally: snap.tally }),
     };
   }
   // The live data set for a result entered with params.live, or null (no GS.app / not live / error -> mock).
@@ -425,7 +444,7 @@
       if (ch === ' ' || k < 0) return;
       let dy = 0;
       if (H.drop && !red()) dy = k < 12 ? R(-16 + 16 * Math.pow((k + 1) / 12, 2)) : k < 14 ? -2 : 0;   // falls 12f, 2px bounce
-      GS.banner(c, ch, H.x + i * 16, 16 + dy, { set: H.set });
+      GS.banner(c, ch, H.x + i * 16, 16 + dy, { set: (i < 2 && TAG_SET[o]) || H.set });
     });
   }
   function bar(c, x0, v, team, dir, hide) {
@@ -487,7 +506,7 @@
   function drawP1(L, D, et, t) {
     drawScene(L, D, t);
     const c = L.hud, o = { align: 'center', style: 'outline' };
-    drawHeading(c, D.o, et);
+    drawHeading(c, D.head, et);
     if (et >= P1.SUB) GS.text16(c, D.sub, 128, 36, Object.assign({ set: D.subSet }, o));
     if (et >= P1.REASON) {
       GS.text16(c, D.reasonText, 128, 56, o);
@@ -566,13 +585,14 @@
   //   heading 「水の ゆくえ」 x16 y8 | せんせき x116 y8 + record x184 y12
   //   window A x8 y24 w240 h112: TOTAL x28 y36 (1200 right-aligned with the row numbers), ぴったり! x144 y32,
   //            bar x32-223 y52-59, rows y64/80/96/112 (swatch x16, name x28, value right-aligned at x140),
-  //            title stamp x144-239 y80-115 (to the right of the rows)
+  //            title stamp x144-239 y80-115 (to the right of the rows; たいせん: its owner's tag on a tab
+  //            over it, y69-79)
   //   window B x8 y144 w240 h72: tip centred y152, rule y171, menu rows y176/y192
   //            (cursor x16/x112, text x32/x128: the 8px cursor gap of the title menu)
   const P3L = {
     winA: [8, 24, 240, 112], winB: [8, 144, 240, 72],
     total: [28, 36], num: 140, perfect: [144, 32], barY: 52, rowY: 64, swatch: 16, name: 28,
-    stamp: [192, 98], record: [116, 8, 184, 12], tip: 152, rule: 171,
+    stamp: [192, 98], by: [147, 71], record: [116, 8, 184, 12], tally: [248, 8], tip: 152, rule: 171,
   };
   // the title (称号): a provisional flourish only, it has no effect on the rules
   function drawStamp(c, D, et) {
@@ -580,10 +600,22 @@
     const s = red() || k >= 4 ? 1 : k < 2 ? 2 : 1.5;   // 2 frames shrinking, then pressed
     const w = R(96 * s), h = R(36 * s);
     c.drawImage(cv, P3L.stamp[0] - (w >> 1), P3L.stamp[1] - (h >> 1), w, h);
+    if (!D.by.length || et < P3.LAND) return;
+    const [x, y] = P3L.by;   // たいせん: whose it is, on a tab over its left corner
+    GS.rect(c, x - 3, y - 2, D.by.length * 24 - 3, 12, 'ink');
+    D.by.forEach((tag, i) => GS.text8(c, tag, x + i * 24, y, { set: TAG_SET[tag], style: 'plain' }));
   }
   function drawRecord(c, D, x, y) {
     D.record.forEach((m, i) => GS.text8(c, m, x + i * 8, y, { set: m === '●' ? 'H3' : 'H0', style: 'outline' }));
     if (D.recordScore) GS.text8(c, D.recordScore, x + (D.record.length + 1) * 8, y, { set: 'H0', style: 'outline' });
+  }
+  // たいせん's tally in the record's place, up to x: the rounds each player won in this session, then the draws, small
+  function drawTally(c, T, x, y) {
+    const draws = '△' + T.draw;
+    if (T.draw) { GS.text8(c, draws, x, y + 4, { set: 'HL', style: 'outline', align: 'right' }); x -= draws.length * 8 + 8; }
+    for (const [s, set] of [['2P', TAG_SET['2P']], [' ' + T.p1 + '-' + T.p2 + ' ', 'H0'], ['1P', TAG_SET['1P']]]) {
+      x -= s.length * 8; GS.text16(c, s, x, y, { set, style: 'outline' });
+    }
   }
   // menu 「もういちど」「ステージ選択」／「タイトルへ」 ('／' separates rows, as in the pause menu);
   // GS.menu's spatial mode moves the arrows by position across [A, B] / [C]
@@ -626,8 +658,8 @@
     if (et >= P3.PERFECT && D.perfect) GS.text16(c, 'ぴったり!', P3L.perfect[0], P3L.perfect[1], { set: 'H3' });
     if (et >= P3.TIP) {
       const [lx, ly, rx, ry] = P3L.record;
-      GS.text16(c, 'せんせき', lx, ly, { set: 'H0', style: 'outline' });
-      drawRecord(c, D, rx, ry);
+      if (D.tally) drawTally(c, D.tally, ...P3L.tally);
+      else { GS.text16(c, 'せんせき', lx, ly, { set: 'H0', style: 'outline' }); drawRecord(c, D, rx, ry); }
       typeText(c, D.tip, P3L.tip, et - P3.TIP, { set: D.tipSet });
     }
     if (et >= D.p3Final) {
@@ -679,12 +711,15 @@
     });
   }
   function sayText(p, D) {
-    if (p === 1) return D.sub + ' ' + D.reasonText + '。' + 'TIME ' + fx1(D.time);
+    if (p === 1) return (D.versus && D.winner ? HEAD[D.head].text + ' ' : '') + D.sub + ' ' + D.reasonText + '。' + 'TIME ' + fx1(D.time);
     if (p === 2) {
       const row = (name, q) => name + ' KO ' + R(q.ko || 0) + '、HIT ' + R(q.hit || 0) + '/' + R(q.shot || 0);
       return 'せいせきひょう。' + (D.selves.length > 1 ? D.selves.map(q => row(q.name8, q)).join('。') : row('YOU', D.you));
     }
-    return '水の ゆくえ。しょうごう「' + D.titleLines.join(' ') + '」。' + D.tip;
+    // たいせん: whose title, and the tally
+    const own = D.by.length ? D.by.join('と ') + 'の ' : '', T = D.tally;
+    return '水の ゆくえ。' + own + 'しょうごう「' + D.titleLines.join(' ') + '」。' + D.tip
+      + (T ? ' せんせき 1P ' + T.p1 + '、2P ' + T.p2 + (T.draw ? '、ひきわけ ' + T.draw : '') : '');
   }
 
   GS.registerScreen('result', {
@@ -765,16 +800,17 @@
   // boxes that overlap (the title stamp counts as a box), a J16 line over 224px, a kanji outside the 44, a rule
   // result that differs from the case's expectation, and every console.warn raised meanwhile.
   function synth(c) {
-    const names = ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'], dead = c.dead || [], st = c.stats || {};
+    const names = c.vs ? ['1P', 'アオ', 'ミオ', '2P', 'レン', 'ナギ'] : ['YOU', 'アオ', 'ミオ', 'カイ', 'レン', 'ナギ'], dead = c.dead || [], st = c.stats || {};
     const base = { shots: 30, weakShots: 8, hits: 19, kills: 1, refilled: 48, capture: 12.4 };
     const actors = names.map((name, id) => {
       const alive = dead.indexOf(id) < 0;
-      return { id, name, team: id < 3 ? 0 : 1, human: id === 0, alive, water: alive ? (c.tank == null ? 35 : c.tank) : 0, stats: Object.assign({}, base, st.all, st[id]) };
+      return { id, name, team: id < 3 ? 0 : 1, human: id === 0 || (!!c.vs && id === 3), alive, water: alive ? (c.tank == null ? 35 : c.tank) : 0, stats: Object.assign({}, base, st.all, st[id]) };
     });
     const initial = c.initial || 1200, used = c.used == null ? 470 : c.used, discarded = c.discarded == null ? 96 : c.discarded;
     const tank = actors.reduce((s, a) => s + a.water, 0);
     return { stage: { id: 'tutorial', name: 'はじまりの中庭', level: '入門' }, winner: c.winner, reason: c.reason, time: c.time, scores: c.scores, actors,
-      water: { used, discarded, remaining: initial - used - discarded - tank + (c.leak || 0), initial } };
+      water: { used, discarded, remaining: initial - used - discarded - tank + (c.leak || 0), initial },
+      ...(c.vs && { players: 2, versus: true, tally: { p1: c.vs[0], p2: c.vs[1], draw: c.vs[2] } }) };
   }
   const recOf = (w, l, d) => [].concat(Array(w).fill('win'), Array(l).fill('lose'), Array(d || 0).fill('draw'));
   const SELF_CASES = [
@@ -811,6 +847,26 @@
     // a tide's total, a float error under .5 (rounded down) while the parts sum to a hair over it: still ぴったり!
     ['tide total, float error', { winner: 0, reason: 'タイムアップ', time: 90, scores: [20, 10], initial: 1180.4999999998663, leak: 1.371e-10 }, ['win'],
       { total: 1180, perfect: true, water: '470+96+210+404' }],
+    // たいせん (vs: the tally, this round in it: 1P's wins, 2P's, the draws): the words are the winner's whoever it is, by every
+    // reason, also where the loser has the better numbers; the one player's record is not shown
+    ['vs 1P 全滅', { vs: [1, 0, 0], winner: 0, reason: '全滅', time: 41.27, scores: [12.4, 20], dead: [1, 3, 4, 5], stats: { 0: { kills: 2 } } }, ['lose'],
+      { o: 'win', head: '1P WIN!', sub: SUB.blue[0], comment: 'みごとな しょうり!', title: 'しぶきの/めいじん', by: '1P', tip: '1P 2にん たおした! ナイス!', tally: '1P 1-0 2P', record: '' }],
+    ['vs 1P 陣地', { vs: [2, 0, 0], winner: 0, reason: '陣地を30秒確保', time: 62.43, scores: [29.999999995, 29.96], stats: { 0: { kills: 0, capture: 1, refilled: 160 }, 3: { kills: 3 } } }, [],
+      { head: '1P WIN!', capture: '30.0/29.9', title: 'みずくみ/たつじん', by: '1P', tip: '1P この ちょうしで もう一戦!' }],
+    ['vs 2P 全滅', { vs: [2, 1, 0], winner: 1, reason: '全滅', time: 33.3, scores: [9.5, 2], dead: [0, 1, 2, 4], stats: { 0: { kills: 1 }, 3: { kills: 3 } } }, ['win'],
+      { o: 'win', head: '2P WIN!', sub: 'オレンジチームの かち!', comment: 'みごとな しょうり!', capture: '9.5/2.0', title: 'しぶきの/めいじん', by: '2P', tip: '2P 3にん たおした! ナイス!', tally: '1P 2-1 2P', record: '' }],
+    ['vs 2P 陣地', { vs: [2, 2, 0], winner: 1, reason: '陣地を30秒確保', time: 80.1, scores: [25.31, 30], stats: { 0: { kills: 3 }, 3: { kills: 0 } } }, [],
+      { head: '2P WIN!', reason: REASON.zone, title: 'じんちの/まもりて', by: '2P', tip: '2P この ちょうしで もう一戦!' }],
+    ['vs 2P タイムアップ 1f差', { vs: [2, 3, 0], winner: 1, reason: 'タイムアップ', time: 90, scores: [17.5, 17.5 + 1 / 60] }, [], { head: '2P WIN!', capture: '17.5/17.6', by: '2P', tally: '1P 2-3 2P' }],
+    ['vs 2P 最終局面', { vs: [2, 4, 0], winner: 1, reason: '最終局面終了', time: 76.2, scores: [3.3, 20], tank: 0, used: 1104 }, [], { head: '2P WIN!', reason: REASON.dry, by: '2P' }],
+    ['vs draw 2Pの しょうごう', { vs: [2, 4, 1], winner: null, reason: 'タイムアップ', time: 90, scores: [17.5, 17.5], stats: { 0: { refilled: 10 }, 3: { kills: 2 } } }, ['win'],
+      { o: 'draw', head: 'DRAW GAME', sub: SUB.none[0], comment: 'つぎの 一戦で けっちゃくを', title: 'しぶきの/めいじん', by: '2P', tip: 'どちらも いい うでまえ!', tally: '1P 2-4 2P △1' }],
+    ['vs draw おなじ しょうごう', { vs: [0, 0, 1], winner: null, reason: '全滅', time: 50.5, scores: [4, 4], dead: [0, 1, 2, 3, 4, 5], stats: { all: { capture: 0 } } }, [],
+      { o: 'draw', reason: REASON.wipe, title: 'ずぶぬれ/ルーキー', by: '1P+2P', tally: '1P 0-0 2P △1' }],
+    ['vs max values', { vs: [999, 999, 999], winner: 1, reason: '陣地を30秒確保', time: 90, scores: [0, 30], used: 1000, discarded: 200, tank: 0,
+      stats: { all: { shots: 1450, weakShots: 1150, hits: 1234, kills: 123, refilled: 1500, capture: 130 } } }, recOf(10, 1, 1), { by: '2P', tip: '2P 99にん たおした! ナイス!', tally: '1P 999-999 2P △999' }],
+    ['vs 0 shot / 0 water', { vs: [12, 11, 10], winner: 0, reason: 'タイムアップ', time: 90, scores: [1 / 60, 0], used: 0, discarded: 0, tank: 0,
+      stats: { all: { shots: 0, weakShots: 0, hits: 0, kills: 0, refilled: 0, capture: 0 } } }, [], { head: '1P WIN!', title: 'ずぶぬれ/ルーキー', by: '1P', tally: '1P 12-11 2P △10' }],
   ];
   const SELF_LEAK = ['water not conserved', { winner: 0, reason: 'タイムアップ', time: 90, scores: [20, 10], leak: 7 }, ['win'], { perfect: false }];
   function summary(D) {
@@ -818,6 +874,7 @@
       o: D.o, sub: D.sub, reason: D.reasonText, time: fx1(D.time), capture: fx1(D.capture.blue) + '/' + fx1(D.capture.orange), comment: D.comment, tip: D.tip,
       title: D.titleLines.join('/'), record: D.record.join('') + (D.recordScore ? ' ' + D.recordScore : ''), total: D.total,
       water: D.water.map(w => w.shown).join('+'), px: D.water.map(w => w.px).join('+'), perfect: D.perfect,
+      ...(D.versus && { head: HEAD[D.head].text, by: D.by.join('+'), tally: '1P ' + D.tally.p1 + '-' + D.tally.p2 + ' 2P' + (D.tally.draw ? ' △' + D.tally.draw : '') }),
     };
   }
   function liveSelfTest() {

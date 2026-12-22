@@ -643,7 +643,6 @@
   // =====================================================================
   // menu
   // =====================================================================
-  // ふたりで あそぶ: two players on one screen (live: GS.app.players), the same stage select
   const MENU_ITEMS = [
     { id: 'start', label: 'ゲームスタート', x: 80, y: 136, cx: 64 },
     { id: 'start2', label: 'ふたりで あそぶ', x: 80, y: 152, cx: 64 },
@@ -651,14 +650,59 @@
     { id: 'option', label: 'オプション', x: 80, y: 184, cx: 64 },
   ];
   const MENU_WIN = [56, 128, 152, 80];
-  // Two players need keys or pads: on a touch screen their item stays grey until a key or a pad is used.
+  // ふたりで あそぶ (here and on the lab card, its 2Pで) asks which way, in the place of the rows it was picked from:
+  // the window here, the card's bottom row there. Then the stage select opens or, from the card, the match starts.
+  const TWO_ITEMS = [
+    { id: 'coop', label: 'きょうりょく', say: 'きょうりょく 1Pと 2Pで CPUと しょうぶ' },
+    { id: 'versus', label: 'たいせん', say: 'たいせん 1Pと 2Pの しょうぶ' },
+  ];
+  const TWO_HEAD = 'ふたりで あそぶ';
+  const TWO_AT = { menu: [[80, 156, 64], [80, 172, 64]], lab: [[40, 200, 24], [160, 200, 144]] };   // x, y, the cursor's x
+  // who plays whom, in the players' colours: the line under the choice in the window, and the stage select's versus tag
+  const SIDES = { coop: [['1P', 'H7'], ['+', 'H0'], ['2P', 'H8'], [' VS CPU', 'H0']], versus: [['1P', 'H7'], [' VS ', 'H0'], ['2P', 'H8']] };
+  // 8-dot text in parts [text, set]: from x on, ending at x ('right') or around it ('center')
+  function textParts(c, parts, x, y, align) {
+    const w = parts.reduce((n, [s]) => n + s.length * 8, 0);
+    x -= align === 'right' ? w : align === 'center' ? w / 2 : 0;
+    for (const [s, set] of parts) { GS.text8(c, s, x, y, { set }); x += s.length * 8; }
+  }
+  // Two players need keys or pads: on a touch screen their items stay grey until a key or a pad is used.
+  const TWO_IDS = ['start2', 'play2', 'coop', 'versus'];
   const twoOk = () => !isTouchUI() || GS.input.keysUsed || GS.input.padCount > 0;
-  function syncTwo(m) { const it = m.items.find(i => i.id === 'start2' || i.id === 'play2'); if (it) it.disabled = !twoOk(); return m; }
-  const twoPlayers = () => live() && GS.app.players === 2;
+  function syncTwo(m) { m.items.forEach(it => { if (TWO_IDS.includes(it.id)) it.disabled = !twoOk(); }); return m; }
+  // the next rounds' two-player mode, 'coop' or 'versus' (null: one player), and setting it
+  const twoMode = () => (live() && GS.app.players === 2 ? (GS.app.versus ? 'versus' : 'coop') : null);
+  function setMode(mode) { if (live()) { GS.app.players = mode ? 2 : 1; GS.app.versus = mode === 'versus'; } }
+  // An item that is only a button of the deck: it has no ROM row, and the arrows step over it.
+  const deckItem = (id, deckLabel) => ({ id, label: '', deckLabel, x: -999, cx: -999, y: -999, w: 0, h: 0, deckOnly: true, draw() {} });
+  // (The step moves the cursor here and hides the arrows, prev and next, from the menu, so the hidden item is never
+  // selected, or announced, even for one frame. _pick: a deck button, not an arrow.)
+  function overDeckItem(m, input, prev, next) {
+    // (prev before next, as GS.menu asks: two players can press both in one frame)
+    const n = m.items.length, d = m._pick != null ? 0 : input.pressed(prev) ? -1 : input.pressed(next) ? 1 : 0;
+    const nx = (m.index + d + n) % n;
+    if (!d || !m.items[nx].deckOnly) return input;
+    m.setIndex((nx + d + n) % n); GS.sfx('cursor');
+    const inp = Object.create(input);
+    inp.pressed = k => (k === prev || k === next ? false : input.pressed(k));
+    return inp;
+  }
   function newMenu(index) { return syncTwo(GS.menu({ items: MENU_ITEMS.map(o => Object.assign({}, o)), index: index || 0 })); }
-  function drawMenuWin(L, m, t, open) {
+  // the choice, the cursor on `mode`; もどる for the deck only (a touch screen has no Esc)
+  function newTwoMenu(mode, at, cols) {
+    const items = TWO_ITEMS.map((o, i) => Object.assign({ x: at[i][0], y: at[i][1], cx: at[i][2] }, o));
+    return syncTwo(GS.menu({ items: items.concat(deckItem('back', 'もどる')), index: mode === 'versus' ? 1 : 0, cols }));
+  }
+  function drawMenuWin(L, m, t, open, two) {
     GS.win(L.hud, MENU_WIN[0], MENU_WIN[1], MENU_WIN[2], MENU_WIN[3], { open });
-    if (open >= 1) m.draw(L.hud, t);
+    if (open < 1) return;
+    if (two) {
+      const mid = MENU_WIN[0] + MENU_WIN[2] / 2;
+      GS.text16(L.hud, TWO_HEAD, mid, 134, { set: 'H5', align: 'center' });
+      for (let x = mid - 60; x < mid + 60; x += 2) GS.px(L.hud, x, 152, 'frameLo');
+      textParts(L.hud, SIDES[two], mid, 193, 'center');
+    }
+    m.draw(L.hud, t);
   }
 
   // =====================================================================
@@ -700,8 +744,7 @@
   // needs the small ROM arrows. The deck-only item is not drawn on the ROM and ↑↓ skip it.
   function newOptMenu(index) {
     const items = OPT_ROWS.map(r => ({ id: r.id, label: r.label, x: 32, y: r.y, cx: 16, deckLabel: r.label }));
-    items.splice(items.findIndex(it => it.id === 'test') + 1, 0,
-      { id: 'testPlay', label: '', deckLabel: 'きく', x: -999, cx: -999, y: -999, w: 0, h: 0, deckOnly: true, draw() {} });
+    items.splice(items.findIndex(it => it.id === 'test') + 1, 0, deckItem('testPlay', 'きく'));
     return GS.menu({ index: index || 0, items });
   }
   const optIndex = (m, id) => m.items.findIndex(it => it.id === id);
@@ -752,7 +795,8 @@
   const stageCount = () => Math.max(1, (GS.STAGES || []).length);
   const STARS = 5;                                                     // CPU strength, ★ out of 5 (the special stage: 5)
   const SECRET = '？？？';
-  const unlockHint = n => (stageAt(n - 1) ? stageAt(n - 1).levelRom : '') + 'で かつと あそべる!';
+  // (a win in たいせん opens nothing: there the hint says whom to beat)
+  const unlockHint = n => (stageAt(n - 1) ? stageAt(n - 1).levelRom : '') + (twoMode() === 'versus' ? 'の CPUに かとう!' : 'で かつと あそべる!');
   const lockedSay = n => 'まだ あそべません。' + unlockHint(n);   // aria-live (sayStage, sortie)
   // A stage not open yet: its preview map, still, in dark greys by brightness (built once per stage).
   const GREYS = ['ink', 'dim', 'grayDk', 'gray'];
@@ -833,11 +877,19 @@
   }
   // the unveil (frames of the state): static as before, then it dissolves off the map; the name shows when it is gone
   const UNVEIL = { hold: 40, fade: 60 };
+  // たいせん: 1P and 2P in place of the start arrows, inside the map's edges and as high as the starts; on the first stage
+  // above them, clear of its home pools
+  const markY = st => (st.id === 'tutorial' ? 56 : 68);
+  // ... and the description: the first stage's last line, that the CPUs hold their fire at first, is not so in たいせん
+  // (game.mjs: it would help one player only)
+  const VS_LAST = { tutorial: 'CPUも はじめから うってくる' };
+  const descOf = (st, versus) => (versus && VS_LAST[st.id] ? st.descRom.slice(0, -1).concat(VS_LAST[st.id]) : st.descRom);
   // A stage's card, as the stage select shows it: the map in its frame, tag, name, level, CPU, the description and
   // the line at y180 (rule). o: { banner, locked (greyed, まだあそべない), secret (static, ？？？), unveil (frames since
-  // the page opened when it unveils the special stage, else -1), mosaic (the switch-in) }.
+  // the page opened when it unveils the special stage, else -1), mosaic (the switch-in), versus (the starts are 1P's
+  // and 2P's) }.
   function drawCard(L, st, f, rule, o) {
-    const { banner = 'STAGE SELECT', locked = false, secret = false, unveil = -1, mosaic = 1 } = o || {};
+    const { banner = 'STAGE SELECT', locked = false, secret = false, unveil = -1, mosaic = 1, versus = false } = o || {};
     const unveiling = unveil >= 0 && unveil < UNVEIL.hold + UNVEIL.fade, hide = secret || unveiling;
     GS.menuGround(L, f); L.bg2.clearRect(14, 34, 124, 76);   // a hole in bg2 for the map on bg1 (the frame: x14..137 y34..109)
     if (secret) drawStatic(L.bg1, MAP.x, MAP.y, f, 0);
@@ -851,6 +903,9 @@
     ring(L.hud, 14, 34, 124, 76, 'ink'); ring(L.hud, 15, 35, 122, 74, 'frameHi');
     if (locked) {
       GS.text16(L.hud, 'まだあそべない', 76, 64, { align: 'center', style: 'outline' });
+    } else if (versus) {
+      GS.text8(L.hud, '1P', 16, markY(st), { set: 'H7', style: 'outline' });
+      GS.text8(L.hud, '2P', 120, markY(st), { set: 'H8', style: 'outline' });
     } else {
       GS.text8(L.hud, '▶', 17, 68, { set: 'H1', style: 'outline' });
       GS.text8(L.hud, '◀', 128, 68, { set: 'H2', style: 'outline' });
@@ -864,23 +919,25 @@
     GS.text8(L.hud, 'CPU', 144, 100);
     for (let i = 0; i < STARS; i++) GS.text8(L.hud, i < st.cpu ? '★' : '☆', 176 + i * 8, 100, { set: i < st.cpu ? 'H3' : 'H0' });
     GS.win(L.hud, 8, 116, 240, 60); // y116..175, off the 8px grid on purpose
-    (hide ? [SECRET] : st.descRom).forEach((s, i) => GS.text16(L.hud, s, 16, 122 + i * 16));
+    (hide ? [SECRET] : descOf(st, versus)).forEach((s, i) => GS.text16(L.hud, s, 16, 122 + i * 16));
     GS.text16(L.hud, rule, 128, 180, { set: 'H3', align: 'center' });
   }
   // the stage select's page n; unveil: frames since the page opened when it unveils the special stage, else -1
   function drawStage(L, n, f, mosaic, locked, unveil = -1) {
     const st = stageAt(n); if (!st) return;
-    drawCard(L, st, f, locked ? unlockHint(n) : ruleLine(), { locked, secret: locked && st.special, unveil, mosaic });
+    const mode = twoMode();
+    drawCard(L, st, f, locked ? unlockHint(n) : ruleLine(), { locked, secret: locked && st.special, unveil, mosaic, versus: mode === 'versus' });
     GS.text8(L.hud, '◀ ' + n + '/' + stageCount() + ' ▶', 128, 200, { align: 'center' });
-    if (twoPlayers()) GS.text8(L.hud, '2 PLAYERS', 248, 200, { set: 'H8', align: 'right' });   // ふたりで あそぶ
+    if (mode) textParts(L.hud, mode === 'versus' ? SIDES.versus : [['2P CO-OP', 'H8']], 248, 200, 'right');   // ふたりで あそぶ
   }
-  // The lab card (?lab=<id>): that stage alone, あそぶ (2Pで: two players) and せつめいしょ in place of the page number.
+  // The lab card (?lab=<id>): that stage alone, あそぶ (2Pで: two players, see TWO_ITEMS) and せつめいしょ in place of the
+  // page number.
   const LAB_ITEMS = [
     { id: 'play', label: 'あそぶ', x: 24, y: 200, cx: 8 },
     { id: 'play2', label: '2Pで', deckLabel: 'ふたりで あそぶ', x: 92, y: 200, cx: 76 },
     { id: 'manual', label: 'せつめいしょ', x: 148, y: 200, cx: 132 },
   ];
-  function newLabMenu() { return syncTwo(GS.menu({ items: LAB_ITEMS.map(o => Object.assign({}, o)), cols: 3 })); }
+  function newLabMenu(index) { return syncTwo(GS.menu({ items: LAB_ITEMS.map(o => Object.assign({}, o)), index: index || 0, cols: 3 })); }
   // live: the page's lab stage (GS.app.labStage); mock and stills: the first one
   function labStage() {
     const all = GS.LAB_STAGES || [], id = live() ? GS.app.labStage : null;
@@ -888,7 +945,7 @@
   }
   function drawLab(L, st, m, f, t) {
     if (!st) return;
-    drawCard(L, st, f, ruleLine(), { banner: 'LAB STAGE' });
+    drawCard(L, st, f, ruleLine(), { banner: 'LAB STAGE', versus: m.items[m.index].id === 'versus' });
     m.draw(L.hud, t);
   }
   function sayLab(st) {
@@ -898,7 +955,9 @@
   // =====================================================================
   // runtime
   // =====================================================================
-  const S = { st: null, params: {}, t: 0, busy: false, fading: false, next: null };
+  // two: menu, lab card: the choice between the two-player modes is open in place of the rows, its cursor starting on
+  // this one ('coop' | 'versus')
+  const S = { st: null, params: {}, t: 0, busy: false, fading: false, next: null, two: null };
   let epoch = 0;
   let lastStage = 1;
   let glintClock = 0;
@@ -943,10 +1002,13 @@
   // せつめいしょ (menu, lab card): the manual at its cover
   function openManual() { GS.sfx('ok'); if (live()) GS.app.openManual('cover1'); else GS.shell.openManual('cover1'); }
   // the stage the menu's ゲームスタート opens: GS.app.stageToShow() (live: the stage a win just opened, else the
-  // selected one) or the last one shown (mock)
-  function startStageNo() {
-    if (live() && typeof GS.app.stageToShow === 'function') return clamp(GS.app.stageNo(GS.app.stageToShow()) | 0 || 1, 1, stageCount());
-    return lastStage;
+  // selected one) or the last one shown (mock). left: from たいせん to another mode, where the stage last looked at may be
+  // locked: then the open one before it
+  function startStageNo(left) {
+    if (!live() || typeof GS.app.stageToShow !== 'function') return lastStage;
+    let n = clamp(GS.app.stageNo(GS.app.stageToShow()) | 0 || 1, 1, stageCount());
+    while (left && n > 1 && stageLocked(n)) n--;
+    return n;
   }
   // stage select shows stage n: in the live build that is GS.app.selectedStage (toStageSelect / ゲームスタート
   // come back to it)
@@ -976,7 +1038,8 @@
   function sayStage(n) {
     const st = stageAt(n); if (!st) return;
     const secret = st.special && stageLocked(n);
-    GS.shell.say((twoPlayers() ? 'ふたりで あそぶ ' : '') + (st.special ? 'スペシャルステージ ' : 'ステージ' + st.no + '／' + stageCount() + ' ') + (secret ? 'ひみつ' : st.name) + ' レベル ' + st.levelRom + (stageLocked(n) ? ' ' + lockedSay(n) : '') + ' CPUの つよさ ' + st.cpu + '／' + STARS + (secret ? '' : ' ' + st.descRom.join(' ')), { sub: false });
+    const mode = TWO_ITEMS.find(o => o.id === twoMode());
+    GS.shell.say((mode ? 'ふたりで ' + mode.label + ' ' : '') + (st.special ? 'スペシャルステージ ' : 'ステージ' + st.no + '／' + stageCount() + ' ') + (secret ? 'ひみつ' : st.name) + ' レベル ' + st.levelRom + (stageLocked(n) ? ' ' + lockedSay(n) : '') + ' CPUの つよさ ' + st.cpu + '／' + STARS + (secret ? '' : ' ' + descOf(st, twoMode() === 'versus').join(' ')), { sub: false });
   }
   // BGM: from the top (also with おんがく OFF, until the next screen); SE: one shot
   function playTest() {
@@ -984,6 +1047,9 @@
     GS.sfx(sfxList()[testIdx - BGM_N]);
   }
   function optionBack() { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, index: 3 })); }
+  // the choice between the two-player modes on this screen (menu, lab card): opened, and back to the row that opened it
+  const openTwo = () => { GS.sfx('ok'); GS.go('title', S.st, { two: 'coop', keepFx: true }); };
+  const closeTwo = () => { GS.sfx('back'); GS.go('title', S.st, { index: 1, keepFx: true }); };
 
   const def = {
     title: 'タイトル',
@@ -999,7 +1065,7 @@
     enter(st, params) {
       epoch++;
       params = params || {};
-      Object.assign(S, { st, params, t: 0, busy: false, fading: false, next: null, pushT: null, closeT: null, sortie: null, said: -1, skip: false });
+      Object.assign(S, { st, params, t: 0, busy: false, fading: false, next: null, pushT: null, closeT: null, sortie: null, said: -1, skip: false, two: params.two || null });
       if (st !== 'boot' && st !== 'opening') opRes = floors = null;   // past the opening: free its floors (a few MB)
       if (st === 'boot') { GS.fx.bright = 0; return; }
       if (st === 'opening') { GS.transition('fadeIn', { frames: 16 }); return; }
@@ -1010,7 +1076,8 @@
         return;
       }
       if (st === 'menu') {
-        S.m = newMenu(params.index);
+        S.m = S.two ? newTwoMenu(S.two, TWO_AT.menu) : newMenu(params.index);
+        if (S.two) GS.shell.say(TWO_HEAD, { sub: false });
         S.openT = params.fromPush ? 0 : -6; // from PUSH: open the window (6f); otherwise already open
         if (params.fade) GS.transition('fadeIn', { frames: 16 });
         return;
@@ -1021,8 +1088,9 @@
         return;
       }
       if (st === 'lab') {
-        S.lab = labStage(); S.m = newLabMenu();
-        sayLab(S.lab);
+        S.lab = labStage(); S.m = S.two ? newTwoMenu(S.two, TWO_AT.lab, 3) : newLabMenu(params.index);
+        if (S.two) GS.shell.say(TWO_HEAD, { sub: false });
+        else if (params.index == null) sayLab(S.lab);   // (not again, back from the choice)
         if (params.fade) GS.transition('fadeIn', { frames: 16 });
         return;
       }
@@ -1088,13 +1156,16 @@
           glintClock++;
           if (S.closeT != null) { if (t - S.closeT >= 6) GS.go('title', 'title', { complete: true, noFade: true, keepGlint: true }); return; }
           if (S.busy || t < S.openT + 6) return;
-          const id = syncTwo(S.m).update(input);
-          if (id === 'start' || id === 'start2') {
-            if (live()) GS.app.players = id === 'start2' ? 2 : 1;   // how many play the rounds from here
-            GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(), { fade: true }));
+          const id = syncTwo(S.m).update(overDeckItem(S.m, input, 'up', 'down'));
+          if (id === 'start' || id === 'coop' || id === 'versus') {
+            const left = twoMode() === 'versus' && id !== 'versus';
+            setMode(id === 'start' ? null : id);   // for the rounds from here
+            GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(left), { fade: true }));
           }
+          else if (id === 'start2') openTwo();
           else if (id === 'manual') openManual();
           else if (id === 'option') { GS.sfx('ok'); fadeThen(16, () => GS.go('title', 'option', { fade: true })); }
+          else if (S.two && (id === 'back' || input.pressed('back'))) closeTwo();
           else if (input.pressed('back')) { GS.sfx('back'); S.closeT = t; S.busy = true; }
           return;
         }
@@ -1112,19 +1183,7 @@
             }
           }
           const fromDeck = m._pick != null; // a deck / rail button (GS.menuPick) rather than Enter or a ROM tap
-          // ↑↓ step over the deck-only item (it has no ROM row): move here and hide ↑↓ from the menu, so the
-          // hidden item is never selected (or announced) even for one frame
-          let inp = input;
-          const dn = input.pressed('down'), up = !dn && input.pressed('up');
-          if (!fromDeck && (dn || up)) {
-            const n = m.items.length, d = dn ? 1 : -1, nx = (m.index + d + n) % n;
-            if (m.items[nx].deckOnly) {
-              m.setIndex((nx + d + n) % n); GS.sfx('cursor');
-              inp = Object.create(input);
-              inp.pressed = k => (k === 'up' || k === 'down' ? false : input.pressed(k));
-            }
-          }
-          const id = m.update(inp);
+          const id = m.update(overDeckItem(m, input, 'up', 'down'));
           if (id) {
             if (id === 'back') optionBack();
             else if (id === 'testPlay') { m.setIndex(optIndex(m, 'test')); playTest(); }
@@ -1144,12 +1203,13 @@
         }
         case 'lab': {
           if (stepSortie() || S.busy) return;
-          const id = syncTwo(S.m).update(input);
-          if (id === 'play' || id === 'play2' || input.hit(14, 34, 124, 76) === 'tap') {
-            if (live()) GS.app.players = id === 'play2' ? 2 : 1;
-            sortie();
-          }
+          let id = syncTwo(S.m).update(overDeckItem(S.m, input, 'left', 'right'));
+          // a tap on the map starts too: one player, or in the choice the mode the cursor is on
+          if (!id && input.hit(14, 34, 124, 76) === 'tap') { const it = S.m.items[S.m.index]; id = !S.two ? 'play' : it.disabled ? null : it.id; }
+          if (id === 'play' || id === 'coop' || id === 'versus') { setMode(id === 'play' ? null : id); sortie(); }
+          else if (id === 'play2') openTwo();
           else if (id === 'manual') openManual();
+          else if (S.two && (id === 'back' || input.pressed('back'))) closeTwo();
           else if (input.pressed('back')) { GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true })); }
           return;
         }
@@ -1169,8 +1229,8 @@
             return;
           }
           if (input.pressed('ok') || input.hit(14, 34, 124, 76) === 'tap') { sortie(); return; }
-          // (back to the row they came from)
-          if (input.pressed('back')) { const index = twoPlayers() ? 1 : 0; GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, index })); }
+          // (back to the row they came from: two players' is in the choice)
+          if (input.pressed('back')) { const two = twoMode(); GS.sfx('back'); fadeThen(16, () => GS.go('title', 'menu', { fade: true, two })); }
         }
       }
     },
@@ -1189,7 +1249,7 @@
         case 'menu': {
           drawTitleScene(L, 9999, f, { push: false, glint: glintOf(), menu: true });
           const open = S.closeT != null ? 1 - GS.step(t, S.closeT, 6) : GS.step(t, S.openT, 6);
-          drawMenuWin(L, S.m, t, open);
+          drawMenuWin(L, S.m, t, open, S.two && S.m.items[S.m.index].id);
           return;
         }
         case 'option': drawOption(L, S.m, t, f); return;
@@ -1231,12 +1291,12 @@
         case 'title': return { pc: 'Enter：スタート', touch: 'がめんを タッチしてね' };
         case 'menu': return { pc: 'Enter：けってい ／ ↑↓：えらぶ ／ Esc：もどる', touch: '下のボタンで えらんでね' };
         case 'option': return { pc: '↑↓：えらぶ ／ ←→：かえる ／ Enter：けってい ／ Esc：もどる', touch: '下のボタンで えらんでね（サウンドテストは タップで つぎへ）' };
-        case 'lab': return { pc: '←→：えらぶ ／ Enter：けってい ／ Esc：タイトルへ', touch: '下のボタンで えらんでね' };
+        case 'lab': return { pc: '←→：えらぶ ／ Enter：けってい ／ Esc：' + (S.two ? 'もどる' : 'タイトルへ'), touch: '下のボタンで えらんでね' };
         default: return { pc: '←→：ステージ ／ Enter：しゅつげき ／ Esc：もどる', touch: '◀ ▶ で えらんで しゅつげき!' };
       }
     },
   };
-  def._debug = () => ({ st: S.st, t: S.t, busy: S.busy, fading: S.fading, sortie: S.sortie, n: S.n, lastStage, glintClock, epoch,
+  def._debug = () => ({ st: S.st, t: S.t, busy: S.busy, fading: S.fading, sortie: S.sortie, n: S.n, two: S.two, lastStage, glintClock, epoch,
     live: live(), selectedStage: GS.app ? GS.app.selectedStage : null });
   GS.registerScreen('title', def);
 })();

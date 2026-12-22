@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as rules from '../src/game.mjs';
 import { romChars, romWidth } from '../fonts.mjs';
-import { advance, conserved, near, quietGame, soloBot, ticks } from './helpers.mjs';
+import { advance, conserved, loadApp, near, quietGame, soloBot, ticks } from './helpers.mjs';
 
 const { Game, STAGES, LAB_STAGES, AI_LEVELS, CONFIG, ZONE, RAIN_RULES, LIGHTNING_RULES, stageById, distance, insidePuddle, puddleOutline,
   incomingDamageMultiplier } = rules;
@@ -458,22 +458,6 @@ test('rain: its lines come before the zone\'s, its start hints in order, its sou
   assert.ok(Math.max(...rumble.map(n => n.g)) < Math.max(...thunder.map(n => n.g)), 'softer');
 });
 
-// app.mjs in a stand-in page: `search` is the URL's query. Returns GS.app, every savePrefs call (saved) and every
-// GS.go call (went). Each call loads a fresh copy of the module.
-let pages = 0;
-async function loadApp(search) {
-  const saved = [], went = [];
-  const GS = {
-    PROGRESS_KEY: 'gs-progress-v1', loadProgress: () => 1, savePrefs: (key, value) => saved.push([key, value]),
-    installApp(app) { GS.app = app; }, go: (...args) => went.push(args), current: {}, state: {},
-  };
-  Object.assign(globalThis, {
-    window: { GS, addEventListener() {} }, location: { search }, requestAnimationFrame() {},
-    document: { querySelector: () => null, addEventListener() {}, documentElement: { classList: { toggle() {} } } },
-  });
-  await import(new URL(`../src/app.mjs?page=${++pages}`, import.meta.url));
-  return { app: GS.app, saved, went };
-}
 const win = app => { Object.assign(app.game, { state: 'ended', winner: 0 }); return app.recordResult(); };
 
 test('app.mjs: ?lab=<id> opens on the card of that stage, and a win on it saves nothing and opens nothing', async () => {
