@@ -147,8 +147,9 @@ kbd {
 }
 body.lay-portrait #deck { display: flex; }
 .deck-hint { margin: 0; text-align: center; color: var(--sub); font-size: 13px; line-height: 1.5; }
-.dk-menu { display: flex; flex-direction: column; gap: 8px; }
-.dk-item { height: 48px; font-size: 17px; letter-spacing: .04em; }
+/* where a small phone has no room for all: lower buttons first, then the list scrolls */
+.dk-menu { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.dk-item { height: 48px; min-height: 36px; font-size: 17px; letter-spacing: .04em; }
 .dk-item.sel { border-color: var(--gold); color: var(--gold); background: #283040; }
 .dk-item.sel::before { content: "▶ "; font-size: 12px; }
 .dk-row { display: flex; gap: 8px; }

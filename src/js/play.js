@@ -543,8 +543,7 @@
   }
   function drawActors(c, s, f, o) {
     const list = s.actors.slice().sort((a, b) => ((a.alive || a.ko >= 0 ? 1 : 0) - (b.alive || b.ko >= 0 ? 1 : 0)) || a.y - b.y);
-    // two players: their tags keep clear of the open message window (its bottom edge) and of their view's top edge (versus)
-    const below = s.two ? Math.max(msgBottom(s, o), port === FIELD ? 0 : port.y0) : 0;
+    const [below] = freeRows(s, o);   // two players: where their tags stay clear of the message window and the top band
     for (const a of list) {
       let [sx, sy] = scr(s, a.x, a.y);
       if (offView(sx, sy)) continue;
@@ -752,14 +751,14 @@
   // while it fills the pool. It sits at the edge of the view, clear of the message window while one is open; beside the
   // crest instead when that is in view.
   function drawTideMarks(c, s, f, oy, o) {
-    const below = msgBottom(s, o);
+    const [top, bottom] = freeRows(s, o);
     for (const wv of s.waves) {
       if (!waveOn(wv)) continue;
       const surge = wv.ph >= 1;
       if (surge && !GS.blink(f, 10, 10)) continue;
       const geo = waveGeo(s.stage, wv.id), lip = R(oy + geo.yOf(crestOf(geo, wv.ph).lip));
       const x = clamp(R(wv.x - s.cam.x), 16, 232);
-      const y = offLabel(x - 9, geo.dir > 0 ? Math.max(port.y0 + 2, below + 2, lip + 2) : Math.min(port.y1 - 10, lip - 10, msgTop(s, o) - 10), 18);
+      const y = offLabel(x - 9, geo.dir > 0 ? Math.max(top, lip) + 2 : Math.min(bottom, lip) - 10, 18);
       GS.spr(c, 'edge_wave', x - 9, y, { pal: surge ? 'white' : 'water' });
       const n = clamp(Math.ceil(wv.left - 1e-9), 1, 9);
       GS.text8(c, surge ? '!' : String(n), x + 1, y, { set: surge || n === 1 ? 'H3' : 'H0' });
@@ -1361,20 +1360,16 @@
   }
 
   // the message window's box (x, y, w, h), in versus a bar over the line between the views; its open share (0..1:
-  // opening over 6f, open for the line's dur, closing over 6f) and, while it is open, its rows on screen (as GS.win
-  // draws it), null when none is shown
+  // opening over 6f, open for the line's dur, closing over 6f); and the port's rows it leaves free (it covers the top of
+  // the field, but the foot of versus' upper view)
   const MSG_WIN = [8, 32, 240, 32], VS_MSG = [8, 100, 240, 24];
   const msgWin = s => (s.views ? VS_MSG : MSG_WIN);
   function msgOpen(m) { const t = m.t, d = m.dur; return t < 6 ? GS.step(t, 0, 6) : t < 6 + d ? 1 : 1 - GS.step(t, 6 + d, 6); }
-  function msgRows(s, o) {
-    const m = s.msg.cur; if (!m || o.noMsg) return null;
-    const open = msgOpen(m); if (open <= 0) return null;
+  function freeRows(s, o) {
+    const m = s.msg.cur, open = m && !o.noMsg ? msgOpen(m) : 0; if (open <= 0) return [port.y0, port.y1];
     const [, y, , h] = msgWin(s), hh = open < 1 ? Math.max(2, R((h * open) / 2) * 2) : h, y0 = y + ((h - hh) >> 1);   // GS.win's opening
-    return [y0, y0 + hh];
+    return port.p === 0 ? [port.y0, Math.min(port.y1, y0)] : [Math.max(port.y0, y0 + hh), port.y1];
   }
-  // how far down it covers the field from its top (0: not at all), and in versus' upper view from where to its bottom
-  function msgBottom(s, o) { const r = msgRows(s, o); return r && port.p !== 0 ? r[1] : 0; }
-  function msgTop(s, o) { const r = msgRows(s, o); return r && port.p === 0 ? r[0] : port.y1 + 1; }
   function drawMsg(c, s) {
     const m = s.msg.cur; if (!m) return;
     const open = msgOpen(m);
@@ -2489,7 +2484,7 @@
       if (input.pressed('restart') && !(v.two && v.kind !== 'spectate')) { app.retry(); return; }
       if (v.kind !== 'spectate') v.pl.forEach((a, p) => { if (input.weaponPressed(p, v.two, noMouse(v))) cycleWeapon(v, a); });
     }
-    if (v.vs && v.kind !== 'spectate' && padsHeld() !== real.pads) {
+    if (v.two && v.kind !== 'spectate' && padsHeld() !== real.pads) {
       // a pad went: the one left would play the other player
       if (padsHeld() < real.pads) { goRealPause(); GS.shell.toast('コントローラーが はずれました'); return; }
       real.pads = padsHeld(); GS.shell.syncLegend();   // one came: its hints
@@ -2599,8 +2594,8 @@
   // versus, by the pads in hand (padsHeld): none, one (the second player's), one each
   const LEGEND_VS = [
     '1P ／ WASD：いどう・ねらう ／ F・Space：うつ ／ E：ぶき ／ 2P ／ 矢印：いどう・ねらう ／ Enter：うつ ／ /：ぶき ／ Esc：ポーズ',
-    '1P ／ WASD：いどう ／ マウス：ねらう ／ 左クリック・F：うつ ／ E：ぶき ／ 2P ／ コントローラー：A うつ・X ぶき ／ Esc・START：ポーズ',
-    '1P・2P ／ スティック：いどう・ねらう ／ A：うつ ／ X：ぶき ／ START：ポーズ',
+    '1P ／ WASD：いどう ／ マウス：ねらう ／ 左クリック・F：うつ ／ E：ぶき ／ 2P ／ コントローラー：R うつ・L ぶき ／ Esc・START：ポーズ',
+    '1P・2P ／ スティック：いどう・ねらう ／ R：うつ ／ L：ぶき ／ START：ポーズ',
   ];
 
   GS.registerScreen('play', {

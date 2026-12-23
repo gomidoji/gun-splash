@@ -46,7 +46,7 @@ function darkened({ GS }) {
 test('each player walks, fires and changes weapon with their own keys, and a pick during 3-2-1 waits for GO', async () => {
   const m = await match(VERSUS, { frames: 100 }), { p1, p2 } = m;
   hold(m, 'KeyE', 1);
-  hold(m, 'Slash', 1); hold(m, 'Slash', 1);
+  hold(m, 'Slash', 1); hold(m, 'NumpadDivide', 1);
   assert.deepEqual([p1.weapon, p2.weapon], ['normal', 'normal']);
   m.GS.tick(GO - 106);
   assert.deepEqual([p1.weapon, p2.weapon], ['splash', 'long']);
@@ -62,6 +62,15 @@ test('each player walks, fires and changes weapon with their own keys, and a pic
   assert.deepEqual([p1.stats.shots > 0, p2.stats.shots], [true, 0]);
   hold(m, 'Enter', 2);
   assert.ok(p2.stats.shots > 0);
+});
+
+test('Tab, which gives the keys to a button of the page, does not while a match is played', async () => {
+  const m = await match(), { GS, key } = m;
+  assert.equal(key('Tab'), true);
+  hold(m, 'Escape', 1);
+  assert.deepEqual([GS.current.state, key('Tab')], ['pause', false]);
+  GS.app.startDemo(); GS.tick(1);
+  assert.deepEqual([GS.current.state, key('Tab')], ['demo', false]);
 });
 
 test('the mouse is out of play while both have the keyboard or a pad each, and the first player\'s beside one pad', async () => {

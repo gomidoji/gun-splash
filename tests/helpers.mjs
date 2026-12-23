@@ -118,12 +118,14 @@ export async function loadApp(search = '', opened = 1) {
   return { app: GS.app, saved, went };
 }
 
-// The whole game in a stand-in page: every script index.html loads but the shell, on canvases that draw nothing
-// (GS.tick(n) runs n frames). search: the URL's query. key(code) presses a key until key(code, false); pads: what the
-// Gamepad API reports (pad() makes one); mouse(type, x, y, button): a pointer event at a point of the 256x224 screen;
-// store: what the page has saved.
+// The whole game in a stand-in page: every script index.html loads but the shell, on canvases that draw nothing.
+// search: the URL's query. GS.tick(n) runs n frames; frame(ms): the browser asks for its next one at that time.
+// key(code) presses a key until key(code, false), true if the browser does not get it; pads: what the Gamepad API
+// reports (pad() makes one); mouse(type, x, y, button): a pointer event at a point of the 256x224 screen; store: what
+// the page has saved.
 export async function loadPage(search = '') {
   const on = {}, pads = [], store = new Map();
+  let next = null;
   const listen = (type, fn) => (on[type] ??= []).push(fn), fire = (type, e) => (on[type] ?? []).forEach(fn => fn(e));
   const blank = (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
   const canvas = () => {
@@ -137,7 +139,7 @@ export async function loadPage(search = '') {
     window: { GS: {}, addEventListener: listen, matchMedia: () => ({ matches: false, addEventListener() {} }) },
     document: { body: {}, hidden: false, createElement: canvas, addEventListener: listen, getElementById: () => null, querySelector: () => null,
       hasFocus: () => true, documentElement: { classList: { add() {}, toggle() {} } } },
-    location: { search, hash: '', pathname: '/' }, navigator: { getGamepads: () => pads }, requestAnimationFrame() {},
+    location: { search, hash: '', pathname: '/' }, navigator: { getGamepads: () => pads }, requestAnimationFrame(f) { next = f; },
     ImageData: function (w, h) { return blank(w, h); },   // (the title's logo)
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
   };
@@ -149,9 +151,9 @@ export async function loadPage(search = '') {
   await import(`../src/app.mjs?page=${++pages}`);
   await GS.boot({ rom });
   return {
-    GS, pads, store,
-    pad: () => ({ index: pads.length, connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }),
-    key: (code, down = true) => fire(down ? 'keydown' : 'keyup', { code, key: code, preventDefault() {} }),
+    GS, pads, store, frame: ms => next(ms),
+    pad: () => ({ index: pads.length, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }),
+    key(code, down = true) { let kept = false; fire(down ? 'keydown' : 'keyup', { code, key: code, preventDefault() { kept = true; } }); return kept; },
     mouse: (type, x, y, button = 0) => fire(type, { type, target: rom, clientX: x + .5, clientY: y + .5, button, pointerType: 'mouse' }),
   };
 }

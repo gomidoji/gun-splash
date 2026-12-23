@@ -1852,7 +1852,7 @@
     ArrowUp: ['up'], KeyW: ['up'], ArrowDown: ['down'], KeyS: ['down'], ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
     Enter: ['ok'], NumpadEnter: ['ok'], Space: ['ok'], Escape: ['back', 'pause'], Backspace: ['back'],
     KeyE: ['weapon'], KeyR: ['restart'], KeyP: ['pause'],
-    Slash: ['weapon2'],   // the second player's weapon key (two players)
+    Slash: ['weapon2'], NumpadDivide: ['weapon2'],   // the second player's weapon key (two players)
   };
   // The keys each of two players holds in a match (GS.input.control). One player moves with either set and fires with
   // the first's (or the mouse).
@@ -1881,9 +1881,10 @@
     return { x, y };
   }
   const keyStick = () => dirOf(heldBtn);   // any key or touch button
-  // Pads (the Gamepad API's standard mapping), read once a frame (readPads). In a match the left stick or the d-pad
-  // moves, the right stick aims (else the way it moves), A / RB / RT fire, X / Y / LB / LT change the weapon and START
-  // pauses; in the menus the stick or the d-pad picks, A or START decides and B goes back.
+  // Pads, read once a frame (readPads): only those with the Gamepad API's standard mapping (the axes of a wheel or a
+  // throttle may rest anywhere). In a match the left stick or the d-pad moves, the right stick aims (else the way it
+  // moves), A / RB / RT fire, X / Y / LB / LT change the weapon and START pauses; in the menus the stick or the d-pad
+  // picks, A or START decides and B goes back.
   // A pad counts from its first button or stick (seen): a device that only reports itself is in nobody's hands.
   // dead: the left stick's dead zone; aim: how far the right stick must lean to aim; on / off: the left stick's lean
   // that presses and lets go of a menu direction.
@@ -1896,10 +1897,10 @@
     let list = null;
     try { list = navigator.getGamepads ? navigator.getGamepads() : null; } catch (e) { /* not allowed here: no pads */ }
     if (!list) return;
-    // under a modal layer or without the focus a pad plays nothing, as the keys
-    const live = !inputBlocked() && document.hasFocus();
+    // under a modal layer or without the focus a pad plays nothing, as the keys (but B closes the manual, as Esc does)
+    const focus = document.hasFocus(), live = focus && !inputBlocked();
     for (const gp of list) {
-      if (!gp || !gp.connected) continue;
+      if (!gp || !gp.connected || gp.mapping !== 'standard') continue;
       const btn = i => { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); }, any = ids => ids.some(btn);
       const ax = i => (Number.isFinite(gp.axes[i]) ? gp.axes[i] : 0), prev = padPrev.get(gp.index) || {};
       const lx = ax(0), ly = ax(1), lean = Math.hypot(lx, ly), rx = ax(2), ry = ax(3), rl = Math.hypot(rx, ry);
@@ -1915,8 +1916,9 @@
       if (!now.seen) continue;
       const pad = { index: gp.index, x: 0, y: 0, aim: null, fire: false, weapon: false };
       pads.push(pad);
-      if (!live) continue;
       const hit = k => now[k] && !prev[k];
+      if (focus && GS.state.manualOpen && hit('back')) GS.shell.closeManual();
+      if (!live) continue;
       for (const k of ['ok', 'back', 'pause', 'up', 'down', 'left', 'right']) if (hit(k)) { inp.now.add(k); inp.now.add('any'); }
       if (hit('fire') || hit('weapon')) inp.now.add('any');
       if (cross.x || cross.y) { pad.x = cross.x; pad.y = cross.y; }
@@ -1991,6 +1993,8 @@
       const t = e.target;
       if (t && t !== document.body && t !== cv && t.closest && t.closest('input,select,textarea,button,a,[contenteditable],dialog,.panel')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;   // browser shortcuts (Ctrl+R, Alt+←, ...) stay the browser's
+      // Tab gives the keys to a button of the page: not while a match is played (once paused, it does)
+      if (e.code === 'Tab' && cur.id === 'play' && !/^(pause|demo|end)/.test(cur.state)) { e.preventDefault(); return; }
       const map = KEYMAP[e.code];
       if (map) e.preventDefault();
       if (e.repeat) return;
@@ -2171,7 +2175,7 @@
   // shell bridge (shell.js overrides these; manual.html loads no shell and keeps the no-ops)
   // =====================================================================
   GS.shell = Object.assign({
-    setDeck() {}, say() {}, openManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {}, syncLegend() {},
+    setDeck() {}, say() {}, openManual() {}, closeManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {}, syncLegend() {},
   }, GS.shell || {});
 
   // =====================================================================
@@ -2358,6 +2362,7 @@
     while (acc >= DT - 0.5 && n < 4) { acc -= DT; n++; if (!updatesBlocked()) { step(); stepped = true; } }
     if (n >= 4) acc = 0;
     if (acc < 0) acc = 0;
+    if (GS.state.manualOpen) readPads();   // no step reads them now
     if (stepped || GS.dirty) render();
   }
   let bootP = null;

@@ -123,6 +123,25 @@ test('with a touch screen alone the rows for two are grey and do nothing; a pad 
   assert.deepEqual([GS.current.id, ...mode()], ['play', 2, true]);
 });
 
+test('B on a pad closes the manual a pad opened, and does nothing more until it is pressed again', async t => {
+  const { GS, menu, pads, pad, frame } = await open(t);
+  GS.shell.openManual = () => { GS.state.manualOpen = true; };
+  GS.shell.closeManual = () => { GS.state.manualOpen = false; };
+  const hold = async (i, down, n = 6) => { pads[0].buttons[i].pressed = down; while (n-- > 0) { frame(ms += 17); await null; } };
+  let ms = 1000;
+  pads.push(pad());
+  await menu(2);
+  await hold(0, true); await hold(0, false);
+  assert.equal(GS.state.manualOpen, true);
+  await hold(9, true); await hold(9, false);   // (START and A do nothing there)
+  await hold(0, true); await hold(0, false);
+  assert.equal(GS.state.manualOpen, true);
+  await hold(1, true);
+  assert.deepEqual([GS.state.manualOpen, GS.current.state], [false, 'menu']);
+  await hold(1, false); await hold(1, true);
+  assert.equal(GS.current.state, 'title');
+});
+
 test('the choice fits in the window of the menu, and in the bottom row of the lab card', async t => {
   const m = await open(t, '&lab=gate'), { GS, press, menu, run } = m;
   const labels = seen => seen.map(b => b.s);

@@ -12,6 +12,7 @@
 
 - 16ビット機風のドット絵と、当時の雰囲気を再現した音楽・効果音。
 - 3対3のBOT戦。仲間も敵も、水の補給、陣地の取り合い、かくれて撃つ、を自分で考えて動きます。
+- 1つの画面で、2人でも遊べます（いっしょに戦う「きょうりょく」と、1P対2Pの「たいせん」）。
 - PCとスマホ・タブレットのブラウザで遊べます。1ファイル版は、インターネットにつながっていなくても動きます。
 - ふりがな付きの取扱説明書が、ゲームの中で読めます。
 - スタート画面の「はこを みる」で、パッケージ（箱）を 3D で回してながめ、開けて中のカセットを取り出せます。
@@ -57,7 +58,7 @@ npm run build    # play.html ができます
 | ポーズ | Esc／P | ［ポーズ］ボタン |
 | すぐやりなおし | R | ポーズメニュー |
 
-PCでは、F／スペースでも撃てます（マウスを使わないときは、移動の向きへ撃ちます）。ゲームパッドでも遊べます（左スティック／十字キー：移動、右スティック：ねらう、A／RB／RT：うつ、X／Y／LB／LT：武器、START：ポーズ）。
+PCでは、F／スペースでも撃てます（マウスを使わないときは、移動の向きへ撃ちます）。ゲームパッド（ブラウザが標準の配置と認めるもの）でも遊べます（左スティック／方向ボタン：移動、右スティック：ねらう、R1／R2：うつ、L1／L2：武器、START：ポーズ）。R1・R2は右、L1・L2は左の肩ボタンです。右側に4つ並んだボタンでも操作できます（いちばん下：うつ、左と上：武器）。
 
 ### ふたりで あそぶ（2人プレイ）
 
@@ -75,7 +76,7 @@ PCでは、F／スペースでも撃てます（マウスを使わないとき�
 | うつ | 左クリック／F／スペース | Enter |
 | 武器を切り替え | E／右クリック | / |
 
-ゲームパッドは、1つなら2Pが、2つなら1Pと2Pが使います。キーボードかゲームパッドが必要です（タッチ操作だけでは遊べません）。
+ゲームパッドは、1つなら2Pが、2つなら1Pと2Pが使います。キーボードかゲームパッドが必要です（タッチ操作だけでは遊べません）。すぐやりなおし（R）は、どちらかが戦っているあいだは効きません（ポーズメニューからはできます）。
 
 ※「たいせん」でマウスを使えるのは、ゲームパッドが1つ（2Pが使います）のときの1Pだけです。2人ともキーボードで遊ぶときは、公平になるようにマウスは使えず、1Pも移動の向きへ撃ちます。
 
@@ -116,7 +117,7 @@ npm run fonts    # フォント（src/fonts/）とゲーム画面の文字デー
 | `?auto=1` | 自分（YOU）も BOT にする（勝っても次のステージは開かない） |
 | `?debug=1` | 開発用の警告とモック切り替えパネルを出す |
 | `?mock=1` | 各画面を決まったデータで表示する（`#画面/状態` で直接開ける） |
-| `?lab=<id>` | スタート画面を飛ばして、実験ステージ（`src/game.mjs` の `LAB_STAGES` の id。違う id ならコンソールに一覧が出る）のステージ画面を開く。「あそぶ」で対戦、「せつめいしょ」で取扱説明書。対戦後の「ステージ選択」もこの画面にもどる。ステージ選択にも、ステージが開く順番にも入らず、勝っても進みぐあいは保存しない。実験ステージは予告なく変わったり、なくなったりする |
+| `?lab=<id>` | スタート画面を飛ばして、実験ステージ（`src/game.mjs` の `LAB_STAGES` の id。違う id ならコンソールに一覧が出る）のステージ画面を開く。「あそぶ」「2Pで」（ふたりで あそぶ）で対戦、「せつめいしょ」で取扱説明書。対戦後の「ステージ選択」もこの画面にもどる。ステージ選択にも、ステージが開く順番にも入らず、勝っても進みぐあいは保存しない。実験ステージは予告なく変わったり、なくなったりする |
 
 ### 文字の決まり
 
@@ -187,6 +188,7 @@ Gun Splash (ガン・スプラッシュ) is a 3-vs-3 water-pistol turf battle th
 
 - 16-bit console style pixel art, with music and sound effects made for the game.
 - 3-vs-3 against bots. Your allies and your opponents decide for themselves when to refill, when to fight over the zone and when to shoot from cover.
+- Two players can share one screen, on the same team or against each other.
 - Plays in browsers on PCs, phones and tablets. The single-file version also works offline.
 - An in-game manual (in Japanese, with readings on every kanji).
 - 「はこを みる」 on the start screen shows the package (the box) in 3D: turn it in your hand, open it and take the cartridge out.
@@ -232,7 +234,7 @@ It is made for recent versions of Chrome, Edge, Safari and Firefox. Sound starts
 | Pause | Esc / P | The [ポーズ] (pause) button |
 | Restart at once | R | Pause menu |
 
-On a PC, F or Space also shoots (without the mouse, you shoot the way you move). A gamepad works too (left stick / d-pad: move, right stick: aim, A / RB / RT: shoot, X / Y / LB / LT: weapon, START: pause).
+On a PC, F or Space also shoots (without the mouse, you shoot the way you move). A gamepad that your browser reports with the standard layout works too (left stick / d-pad: move, right stick: aim, R1 / R2: shoot, L1 / L2: weapon, START: pause). R1 and R2 are the right shoulder buttons, L1 and L2 the left ones. The four buttons on the right work too (the bottom one: shoot, the left and top ones: weapon).
 
 ### Two players
 
@@ -250,7 +252,7 @@ The controls in both modes:
 | Shoot | Left click / F / Space | Enter |
 | Switch weapon | E / right click | / |
 
-With one gamepad, 2P uses it; with two, 1P and 2P do. Two players need a keyboard or gamepads (touch alone is not enough).
+With one gamepad, 2P uses it; with two, 1P and 2P do. Two players need a keyboard or gamepads (touch alone is not enough). R does not restart the match while either of you is still playing (the pause menu does).
 
 (*) In versus, 1P can use the mouse only when there is one gamepad (which 2P uses). When both of you play on the keyboard, the mouse is off to keep it fair, and 1P shoots the way they move, too.
 
@@ -291,7 +293,7 @@ Add them after `src/index.html`. They spoil the special stage, so the player-fac
 | `?auto=1` | Makes you (YOU) a bot too (a win does not open the next stage) |
 | `?debug=1` | Shows developer warnings and the mock switcher panel |
 | `?mock=1` | Shows each screen with fixed data (open one directly with `#screen/state`) |
-| `?lab=<id>` | Skips the start screen and opens the card of an experimental stage (an id from `LAB_STAGES` in `src/game.mjs`; a wrong id lists them in the console), with あそぶ (play) and せつめいしょ (the manual); ステージ選択 after a match comes back to it. Lab stages are outside the stage select and the unlock order, a win on one saves no progress, and they may change or go away without notice |
+| `?lab=<id>` | Skips the start screen and opens the card of an experimental stage (an id from `LAB_STAGES` in `src/game.mjs`; a wrong id lists them in the console), with あそぶ (play), 2Pで (two players) and せつめいしょ (the manual); ステージ選択 after a match comes back to it. Lab stages are outside the stage select and the unlock order, a win on one saves no progress, and they may change or go away without notice |
 
 #### Text rules
 

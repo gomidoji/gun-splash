@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, CONFIG, COOP } from '../src/game.mjs';
-import { apart, source, quietGame, conserved, fitsRom, near, ticks } from './helpers.mjs';
+import { apart, conserved, fitsRom, loadPage, near, quietGame, source, texts, ticks } from './helpers.mjs';
 
 const dt = 1 / 60;
 const pose = g => g.actors.map(a => [a.x, a.y, a.hp, a.water, a.alive, a.weapon, a.stats.shots]);
@@ -184,7 +184,50 @@ for (const id of ['tutorial', 'special', 'rain']) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The screens (src/js), read as text: nothing here runs them.
+// The play screen (js/play.js): run in a stand-in page that draws nothing, or read as text.
+test('a pad that goes away in mid match pauses it: the one left does not take over the other player', async () => {
+  const { GS, pads, pad } = await loadPage('?players=2&seed=11&power=1');
+  GS.app.startRound('tutorial');
+  GS.tick(270);
+  const [p1, p2] = GS.app.game.actors, first = pad();
+  pads.push(first); pads.push(pad());
+  pads.forEach(p => { p.buttons[12].pressed = true; }); GS.tick(1);   // (in hand from their first button)
+  pads.forEach(p => { p.buttons[12].pressed = false; }); GS.tick(1);
+  first.axes[0] = 1; GS.tick(20);
+  const at = [p1.x, p2.x];
+  assert.equal(GS.current.state, 'normal');
+  pads.pop(); GS.tick(20);
+  assert.deepEqual([GS.current.state, p1.x, p2.x], ['pause', ...at]);
+});
+
+test('a device without the standard mapping is no pad: its axes and buttons may rest anywhere', async () => {
+  const { GS, pads, pad } = await loadPage('?seed=11&power=1');
+  GS.app.startRound('tutorial');
+  GS.tick(270);
+  const you = GS.app.game.actors[0], at = [you.x, you.y], wheel = Object.assign(pad(), { mapping: '', axes: [0, 1, 0, -1] });
+  wheel.buttons[0].pressed = true;
+  pads.push(wheel); GS.tick(20);
+  assert.deepEqual([GS.input.padCount, you.x, you.y, you.stats.shots], [0, ...at, 0]);
+  wheel.mapping = 'standard'; GS.tick(20);
+  assert.ok(GS.input.padCount === 1 && you.y > at[1] && you.stats.shots > 0, 'a pad plays');
+});
+
+test('both tags show in full wherever the players stand, also at the top edge of the field', async () => {
+  const { GS } = await loadPage('?players=2&seed=11&power=1');
+  GS.app.startRound('tutorial');
+  const g = GS.app.game, [p1, p2] = g.actors;
+  g.botControl = a => ({ x: 0, y: 0, aim: a.aim, shoot: false });
+  GS.tick(270);
+  for (const y of [44, 200, 330]) {
+    Object.assign(p1, { x: 300, y }); Object.assign(p2, { x: 420, y: y + 60 });
+    for (let i = 0; i < 20; i++) {   // (with the start line's window open, and without)
+      GS.tick(10);
+      const tags = texts(GS).filter(b => /^[12]P$/.test(b.s) && b.y0 < 191);
+      assert.equal(tags.length, 2);
+      for (const b of tags) assert.ok(b.y0 >= 32 && b.y1 <= 191, `${b.s} at rows ${b.y0}-${b.y1 - 1}, the player at ${y}`);
+    }
+  }
+});
 
 test('the play screen can keep both players in view as far apart as the leash lets them go', async () => {
   const play = await source('js/play.js');

@@ -261,6 +261,7 @@
     const up = () => { GS.input.virtual('weapon', false); b.classList.remove('down'); };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
     b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); GS.input.press('weapon'); } });
+    b.addEventListener('click', () => b.blur());   // the keys stay the match's, as after the other buttons
     return b;
   }
   function menuButtons() {
@@ -289,6 +290,7 @@
   }
   function hintEl() { return el('p', 'deck-hint', legend.touch || ''); }
   function renderDeck() {
+    const at = $('.dk-menu') ? $('.dk-menu').scrollTop : 0;
     deckEl.textContent = ''; railL.textContent = ''; railR.textContent = '';
     const lay = GS.state.layout, t = deckSpec.type || 'none';
     body.classList.toggle('deck-play', t === 'play');
@@ -324,6 +326,7 @@
       } else if (t === 'next') midR.append(button('つぎへ ▼', 'primary', pressBtn('ok')));
       railL.append(botL); railR.append(midR, botR);
     }
+    if (at && $('.dk-menu')) $('.dk-menu').scrollTop = at;   // the list made anew: as far down as it was
     syncTopbar();
   }
 
@@ -545,6 +548,7 @@
     GS.dirty = true; syncInert();
     restoreFocus(manualReturn); manualReturn = null;
   }
+  GS.shell.closeManual = closeManual;
   // Background is inert while a modal layer is open (launcher, settings, manual): no focus, not in the a11y tree.
   function syncInert() {
     const manual = !!GS.state.manualOpen, settings = !settingsEl.hidden, boot = !bootEl.hidden;
