@@ -217,18 +217,15 @@ test('app.mjs: a versus round counts once, in the tally only: no record of the o
   assert.deepEqual(saved, [['gs-progress-v1', { opened: 2 }]]);
 });
 
-test('app.mjs: versus has every regular stage open, the special one only once a player has opened it', async () => {
-  const regular = STAGES.filter(s => !s.special).map(s => s.id), open = app => STAGES.map(s => s.id).filter(app.stageOpen);
-  for (const [opened, own] of [[1, ['tutorial']], [3, regular.slice(0, 3)], [STAGES.length, STAGES.map(s => s.id)]]) {
+test('app.mjs: one player, co-op and versus have the same stages open', async () => {
+  const ids = STAGES.map(s => s.id), open = app => ids.filter(app.stageOpen);
+  for (const opened of [1, 3, ids.length]) {
     const { app } = await loadApp('', opened);
-    assert.deepEqual(open(app), own);
-    app.players = 2;
-    assert.deepEqual(open(app), own, 'co-op shares the one player\'s progress');
-    app.versus = true;
-    assert.deepEqual(open(app), opened === STAGES.length ? own : regular);
-    assert.equal(app.stageOpen('drops'), false, 'a lab stage is not one of them');
-    app.players = 1;
-    assert.deepEqual(open(app), own, 'one player has the locks back, whatever was played last');
+    for (const [players, versus] of [[1, false], [2, false], [2, true]]) {
+      Object.assign(app, { players, versus });
+      assert.deepEqual(open(app), ids.slice(0, opened), `${opened} open, ${players} player(s), versus ${versus}`);
+      assert.equal(app.stageOpen('drops'), false, 'a lab stage is not one of them');
+    }
   }
 });
 

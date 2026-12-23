@@ -50,10 +50,8 @@ let opened = GS.loadProgress(STAGE_IDS.length);   // open stages
 let openedNow = null;    // the stage this round's win opened (the result says so)
 let newStage = null;     // the same, until the stage select first opens on it
 let unveil = null;       // the special stage, once opened, until the stage select has shown it (its static clears)
-// Versus has no progress of its own: while the next round is one (app.players 2 and app.versus), every regular stage
-// is open; the special stage only as the saved progress has it.
-const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened
-  || (app.players === 2 && app.versus && !STAGES[stageNo(id) - 1].special));
+// (the same stages for one player, co-op and versus; a versus win opens none: recordResult)
+const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened);
 const saveProgress = () => GS.savePrefs(GS.PROGRESS_KEY, { opened });
 function openAfter(id) {
   // stageNo reads any other id as stage 1: a lab stage must never open the next stage

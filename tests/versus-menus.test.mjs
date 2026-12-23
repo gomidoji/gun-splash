@@ -40,9 +40,7 @@ test('the title menu: ゲームスタート is for one, ふたりで あそぶ a
   ]) {
     await menu(0);
     await press(...keys); await run(60);
-    // (a stage only looked at in たいせん, which is locked otherwise, is not the one the next mode opens on)
     assert.deepEqual([GS.current.state, ...mode()], ['stage1', ...players], keys.join(' '));
-    if (two === 'versus') await press('ArrowRight', 'ArrowRight');
     await press('Escape'); await run(40);
     assert.deepEqual(at(), two ? ['menu', two, two] : ['menu', null, 'start']);
     if (!two) continue;
@@ -53,7 +51,7 @@ test('the title menu: ゲームスタート is for one, ふたりで あそぶ a
     GS.app.players = 1; GS.app.versus = false;
     mouse('pointermove', 100, rows[two]); mouse('pointerdown', 100, rows[two]); mouse('pointerup', 100, rows[two]);
     await run(60);
-    assert.deepEqual([GS.current.state, ...mode()], [two === 'versus' ? 'stage3' : 'stage1', ...players]);
+    assert.deepEqual([GS.current.state, ...mode()], ['stage1', ...players]);
   }
   assert.ok(said.some(s => /^ふたりで きょうりょく ステージ1/.test(s)) && said.some(s => /^ふたりで たいせん ステージ1/.test(s)));
   // spoken: what it asks, then the row the cursor is on; and a deck's もどる
@@ -162,7 +160,7 @@ test('the choice fits in the window of the menu, and in the bottom row of the la
   assert.deepEqual(labels(texts(GS).filter(b => b.y0 === 200)), ['きょうりょく', 'たいせん']);
 });
 
-test('the stage select says who plays, has every regular stage open in たいせん, and one player\'s locks are back after it', async t => {
+test('the stage select says who plays, and has the same stages locked for one player, きょうりょく and たいせん', async t => {
   const { GS, run, press, said } = await open(t);
   const LOCKED = 'まだあそべない', page = async n => { said.length = 0; GS.go('title', 'stage' + n, {}); await run(2); return texts(GS); };
   const tag = seen => seen.filter(b => b.y0 === 200 && b.x0 > 170);
@@ -171,12 +169,13 @@ test('the stage select says who plays, has every regular stage open in たいせ
     const vs = await page(n), text = vs.map(b => b.s);
     fits(vs);
     assert.deepEqual(tag(vs).map(b => [b.s, b.set, b.x1]), [['1P', 'H7', 200], [' VS ', 'H0', 232], ['2P', 'H8', 248]]);
-    assert.equal(text.includes(LOCKED), n === 5);
+    assert.equal(text.includes(LOCKED), n > 1);
     // what one player's card says and is not so here: the first stage's CPUs do not wait, and a win opens nothing
     assert.equal(text.includes('CPUも はじめから うってくる'), n === 1);
-    assert.equal(text.includes('じょうきゅうの CPUに かとう!'), n === 5);
+    assert.deepEqual(text.filter(s => s.endsWith('の CPUに かとう!')), n > 1 ? [GS.STAGES[n - 2].levelRom + 'の CPUに かとう!'] : []);
     assert.ok(!text.some(s => /4秒|あそべる!/.test(s)));
-    if (n < 5) assert.deepEqual(vs.filter(b => b.y1 < 110 && /^\dP$/.test(b.s)).map(b => [b.s, b.set]), [['1P', 'H7'], ['2P', 'H8']]);
+    if (n > 1) { await press('Enter'); assert.equal(GS.current.state, 'stage' + n, 'nor does it start in たいせん'); }
+    else assert.deepEqual(vs.filter(b => b.y1 < 110 && /^\dP$/.test(b.s)).map(b => [b.s, b.set]), [['1P', 'H7'], ['2P', 'H8']]);
     assert.match(said.join(' '), /^ふたりで たいせん /);
     Object.assign(GS.app, { players: 2, versus: false });
     const coop = await page(n);
@@ -253,7 +252,7 @@ test('a versus result is its winner\'s on all three pages, and after it one play
 });
 
 test('from a versus result もういちど and ステージ選択 stay in たいせん; after タイトルへ, ゲームスタート is for one', async t => {
-  const { GS, run, press, menu, at, mode } = await open(t);
+  const { GS, run, press, menu, at, mode } = await open(t, '&unlock=1');
   const match = () => [GS.current.id, GS.app.game.stage.id, GS.app.game.players, GS.app.game.versus];
   // the match on hand decided, and its result's menu
   const decided = async () => {
@@ -263,7 +262,7 @@ test('from a versus result もういちど and ステージ選択 stay in たい
   };
   await menu(1);
   await press('Enter', 'ArrowDown', 'Enter'); await run(60);
-  await press('ArrowRight', 'Enter'); await run(60);   // (stage 2, which is locked for one player)
+  await press('ArrowRight', 'Enter'); await run(60);   // (stage 2)
   await decided(); await press('Enter'); await run(60);   // もういちど
   await decided(); await press('ArrowRight', 'Enter'); await run(60);   // ステージ選択
   assert.deepEqual([GS.current.state, ...mode()], ['stage2', 2, true]);
@@ -275,9 +274,9 @@ test('from a versus result もういちど and ステージ選択 stay in たい
   await press('Enter'); await run(80);
   assert.deepEqual(at(), ['menu', null, 'start']);
   await press('Enter'); await run(60);
-  assert.deepEqual([GS.current.state, ...mode()], ['stage1', 1, false]);
-  // (and opens again on the page last looked at, a locked one too, as without たいせん)
-  await press('ArrowRight', 'ArrowRight', 'Escape'); await run(40);
+  assert.deepEqual([GS.current.state, ...mode()], ['stage2', 1, false]);
+  // (and opens again on the page last looked at)
+  await press('ArrowRight', 'Escape'); await run(40);
   await press('Enter'); await run(60);
   assert.equal(GS.current.state, 'stage3');
   await press('ArrowLeft', 'ArrowLeft', 'Enter'); await run(60);

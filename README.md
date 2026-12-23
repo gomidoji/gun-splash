@@ -65,7 +65,7 @@ PCでは、F／スペースでも撃てます（マウスを使わないとき�
 タイトルの「ふたりで あそぶ」をえらぶと、1つの画面で2人いっしょに遊べます。モードは2つです。
 
 - **きょうりょく**：2人が同じチームになって、BOTと戦います（1P＋2P＋仲間のBOT1体 対 BOT3体）。2人は、同じ画面に入る距離までしか離れられません。
-- **たいせん**：1P（BLUE）と2P（ORANGE）が、BOTを2体ずつ連れて戦います。ルールは1人で遊ぶときと同じです。画面は上下に分かれ、上が1P、下が2Pです。スペシャルステージ以外は、はじめからどのステージもえらべます。結果は保存されず、ステージの進みぐあいも変わりません（ゲームを開いているあいだだけ、1Pと2Pの勝ち数を数えます）。
+- **たいせん**：1P（BLUE）と2P（ORANGE）が、BOTを2体ずつ連れて戦います。ルールは1人で遊ぶときと同じです。画面は上下に分かれ、上が1P、下が2Pです。えらべるのは、ひとりか「きょうりょく」で開いたステージだけです。「たいせん」で勝っても次のステージは開かず、結果は保存されません（ゲームを開いているあいだだけ、1Pと2Pの勝ち数を数えます）。
 
 操作は、どちらのモードも次のとおりです。
 
@@ -241,7 +241,7 @@ On a PC, F or Space also shoots (without the mouse, you shoot the way you move).
 Pick [ふたりで あそぶ] (play together) on the title menu to play with two players on one screen. There are two modes:
 
 - **[きょうりょく] (co-op)**: the two of you are on one team against the bots (1P + 2P + one bot ally against three bots). The two players cannot move further apart than one screen shows.
-- **[たいせん] (versus)**: 1P (BLUE) and 2P (ORANGE) play against each other, each with two bot allies, by the same rules as a one-player match. The screen is split: 1P's view above, 2P's below. Every stage but the special one is open from the start. Results are not saved and do not change your stage progress; a tally of each player's wins is kept while the game is open.
+- **[たいせん] (versus)**: 1P (BLUE) and 2P (ORANGE) play against each other, each with two bot allies, by the same rules as a one-player match. The screen is split: 1P's view above, 2P's below. You can pick only the stages already opened in one-player or co-op play. A win here does not open the next stage and results are not saved; a tally of each player's wins is kept while the game is open.
 
 The controls in both modes:
 

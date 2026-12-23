@@ -997,13 +997,10 @@
   // せつめいしょ (menu, lab card): the manual at its cover
   function openManual() { GS.sfx('ok'); if (live()) GS.app.openManual('cover1'); else GS.shell.openManual('cover1'); }
   // the stage the menu's ゲームスタート opens: GS.app.stageToShow() (live: the stage a win just opened, else the
-  // selected one) or the last one shown (mock). left: from たいせん to another mode, where the stage last looked at may be
-  // locked: then the open one before it
-  function startStageNo(left) {
+  // selected one) or the last one shown (mock)
+  function startStageNo() {
     if (!live() || typeof GS.app.stageToShow !== 'function') return lastStage;
-    let n = clamp(GS.app.stageNo(GS.app.stageToShow()) | 0 || 1, 1, stageCount());
-    while (left && n > 1 && stageLocked(n)) n--;
-    return n;
+    return clamp(GS.app.stageNo(GS.app.stageToShow()) | 0 || 1, 1, stageCount());
   }
   // stage select shows stage n: in the live build that is GS.app.selectedStage (toStageSelect / ゲームスタート
   // come back to it)
@@ -1153,9 +1150,8 @@
           if (S.busy || t < S.openT + 6) return;
           const id = syncTwo(S.m).update(overDeckItem(S.m, input, 'up', 'down'));
           if (id === 'start' || id in TWO) {
-            const left = twoMode() === 'versus' && id !== 'versus';
             setMode(id);   // for the rounds from here
-            GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(left), { fade: true }));
+            GS.sfx('start'); fadeThen(32, () => GS.go('title', 'stage' + startStageNo(), { fade: true }));
           }
           else if (id === 'start2') openTwo();
           else if (id === 'manual') openManual();
