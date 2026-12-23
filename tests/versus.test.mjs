@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, STAGES, CONFIG, COOP, ZONE } from '../src/game.mjs';
-import { apart, conserved, loadApp, near, quietGame } from './helpers.mjs';
+import { alike, apart, conserved, evenBots, loadApp, near, quietGame, ticks } from './helpers.mjs';
 
 const dt = 1 / 60;
 const versusGame = () => quietGame(42, null, 2, true);
@@ -50,12 +50,12 @@ test('the first control is actor 0\'s, the second actor 3\'s; a control alone is
   const g = versusGame();
   apart(g, 300, 500);
   const [p1, p2] = [g.actors[0], g.actors[3]];
-  for (let i = 0; i < 15; i++) g.update(dt, [{ x: 1, y: 0, aim: 1 }, { x: -1, y: 0, aim: 2 }]);
+  ticks(g, 15, [{ x: 1, y: 0, aim: 1 }, { x: -1, y: 0, aim: 2 }]);
   near(p1.x, 300 + CONFIG.speed * .25);
   near(p2.x, 500 - CONFIG.speed * .25);
   assert.deepEqual([p1.aim, p2.aim], [1, 2]);
   const at = p2.x;
-  for (let i = 0; i < 15; i++) g.update(dt, { x: 1, y: 0 });
+  ticks(g, 15, { x: 1, y: 0 });
   near(p1.x, 300 + CONFIG.speed * .5);
   assert.equal(p2.x, at, 'no control for the second player: it stands');
 });
@@ -66,7 +66,7 @@ test('the two pick their own weapons and hit each other', () => {
   const [p1, p2] = [g.actors[0], g.actors[3]];
   assert.ok(g.selectWeapon(p2, 'splash'));
   assert.deepEqual([p1.weapon, p2.weapon], ['normal', 'splash']);
-  for (let i = 0; i < 30; i++) g.update(dt, [{ aim: 0, shoot: true }, { aim: Math.PI, shoot: true }]);
+  ticks(g, 30, [{ aim: 0, shoot: true }, { aim: Math.PI, shoot: true }]);
   assert.ok(p1.hp < CONFIG.health && p2.hp < CONFIG.health);
   assert.ok(p1.stats.hits > 0 && p2.stats.hits > 0);
 });
@@ -76,7 +76,7 @@ test('opponents have no leash: each walks as far from the other as the arena goe
   apart(g, 200, 300);
   const [p1, p2] = [g.actors[0], g.actors[3]];
   for (const a of g.actors) assert.equal(g.leashMate(a), null);
-  for (let i = 0; i < 600; i++) g.update(dt, [{ x: -1, y: 0 }, { x: 1, y: 0 }]);
+  ticks(g, 600, [{ x: -1, y: 0 }, { x: 1, y: 0 }]);
   assert.ok(p2.x - p1.x > COOP.leashX + 300, `${p2.x - p1.x} apart`);
 });
 
@@ -102,25 +102,17 @@ const SCRIPTS = {
   busy: f => ({ x: f < 120 ? .5 : 0, y: f % 200 < 100 ? .3 : -.3, aim: .3 * Math.sin(f / 40), shoot: f % 90 < 20 }),
   rush: f => ({ x: f < 170 ? 1 : .3 * Math.sin(f / 50), y: f < 170 ? .2 * Math.sin(f / 30) : Math.cos(f / 45), aim: .8 * Math.sin(f / 37), shoot: f % 45 < 30 }),
 };
-const same = (a, b, at) => {
-  assert.ok(Math.hypot(a.x + b.x - CONFIG.width, a.y + b.y - CONFIG.height) < .01, `positions at ${at}`);
-  assert.ok(Math.abs(Math.sin(a.aim - b.aim)) < .01 && Math.cos(a.aim - b.aim) < 0, `aims at ${at}`);
-  const state = c => [c.alive, c.firing, c.weapon, c.hp, Math.round(c.water * 1e6), c.stats.shots, c.stats.hits, c.stats.kills];
-  assert.deepEqual(state(a), state(b), `state at ${at}`);
-};
-// the one random thing a bot has, the same for each bot and its image (as in mirror.test.mjs)
-const even = g => { for (let r = 0; r < 3; r++) g.actors[3 + r].ai.phase = g.actors[r].ai.phase; };
 
 // (The first stage too: in versus orange's bots, the second player's mates, do not go easy for its first 4 s.)
 for (const [id, name] of [['tutorial', 'idle'], ['tutorial', 'busy'], ['lanes', 'rush'], ['maze', 'rush'], ['gate', 'busy'], ['spring', 'rush'], ['rain', 'rush']]) {
   test(`${id}: two players who do the same (${name}) get the same match, from the first step to the last`, () => {
     const g = new Game(1, id, 2, true);
-    even(g);
+    evenBots(g);
     g.start();
     for (let f = 1; g.state === 'playing'; f++) {
       const c = SCRIPTS[name](f);
       g.update(dt, [c, turned(c)]);
-      for (let r = 0; r < 3; r++) same(g.actors[r], g.actors[3 + r], `${g.time.toFixed(2)} s, role ${r}`);
+      for (let r = 0; r < 3; r++) alike(g.actors[r], g.actors[3 + r], `${g.time.toFixed(2)} s, role ${r}`);
       assert.equal(g.scores[0], g.scores[1]);
     }
     assert.equal(g.winner, null);
@@ -131,11 +123,11 @@ for (const [id, name] of [['tutorial', 'idle'], ['tutorial', 'busy'], ['lanes', 
 for (const id of ['lanes', 'gate']) test(`${id}: two players who swap seats swap the result`, () => {
   const { busy, rush } = SCRIPTS;
   const a = new Game(1, id, 2, true), b = new Game(1, id, 2, true);
-  for (const g of [a, b]) { even(g); g.start(); }
+  for (const g of [a, b]) { evenBots(g); g.start(); }
   for (let f = 1; a.state === 'playing'; f++) {
     a.update(dt, [rush(f), turned(busy(f))]);
     b.update(dt, [busy(f), turned(rush(f))]);
-    for (let k = 0; k < 6; k++) same(a.actors[k], b.actors[(k + 3) % 6], `${a.time.toFixed(2)} s, actor ${k}`);
+    for (let k = 0; k < 6; k++) alike(a.actors[k], b.actors[(k + 3) % 6], `${a.time.toFixed(2)} s, actor ${k}`);
     assert.deepEqual(a.scores, [...b.scores].reverse());
   }
   assert.equal(a.reason, b.reason);

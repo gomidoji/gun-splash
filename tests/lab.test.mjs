@@ -6,8 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as rules from '../src/game.mjs';
-import { romChars, romWidth } from '../fonts.mjs';
-import { advance, conserved, loadApp, near, quietGame, soloBot, ticks } from './helpers.mjs';
+import { advance, conserved, fitsRom, loadApp, near, quietGame, soloBot, ticks } from './helpers.mjs';
 
 const { Game, STAGES, LAB_STAGES, AI_LEVELS, CONFIG, ZONE, RAIN_RULES, LIGHTNING_RULES, stageById, distance, insidePuddle, puddleOutline,
   incomingDamageMultiplier } = rules;
@@ -32,14 +31,6 @@ test('lab stages: their own ids, not special, found by id', () => {
   for (const s of [...STAGES, ...LAB_STAGES]) assert.equal(stageById(s.id), s);
   for (const id of ['nope', 'constructor', '__proto__', 'toString', '', null, undefined, 1]) assert.equal(stageById(id), null, String(id));
 });
-
-// A line of ROM text (`where` names it in the messages): the ROM can show every character of it but the spaces, and it
-// fits in 224 px.
-async function fitsRom(line, where) {
-  const shown = [...line].filter(ch => ch !== ' ').join('');
-  assert.equal(await romChars(line), shown, `${where}: the ROM can show every character of ${line}`);
-  assert.ok([...line].reduce((w, ch) => w + romWidth(ch), 0) <= 224, `${where}: ${line} fits in 224 px`);
-}
 
 test('data.js converts the lab stages apart from GS.STAGES, with ROM text that fits the screen', async () => {
   const errors = [], warnings = [];

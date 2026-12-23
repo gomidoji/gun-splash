@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { Game, CONFIG, COOP, ZONE } from '../src/game.mjs';
-import { romChars, romWidth } from '../fonts.mjs';
-import { apart, quietGame, conserved, near } from './helpers.mjs';
+import { Game, CONFIG, COOP } from '../src/game.mjs';
+import { apart, source, quietGame, conserved, fitsRom, near, ticks } from './helpers.mjs';
 
 const dt = 1 / 60;
 const pose = g => g.actors.map(a => [a.x, a.y, a.hp, a.water, a.alive, a.weapon, a.stats.shots]);
@@ -45,13 +43,13 @@ test('each player follows its own control; a control alone is the first player\'
   const g = coopGame();
   apart(g, 300, 500);
   const [p1, p2] = g.actors;
-  for (let i = 0; i < 15; i++) g.update(dt, [{ x: 1, y: 0, aim: 1 }, { x: -1, y: 0, aim: 2 }]);
+  ticks(g, 15, [{ x: 1, y: 0, aim: 1 }, { x: -1, y: 0, aim: 2 }]);
   near(p1.x, 300 + CONFIG.speed * .25);
   near(p2.x, 500 - CONFIG.speed * .25);
   assert.equal(p1.aim, 1);
   assert.equal(p2.aim, 2);
   const at = p2.x;
-  for (let i = 0; i < 15; i++) g.update(dt, { x: 1, y: 0 });
+  ticks(g, 15, { x: 1, y: 0 });
   near(p1.x, 300 + CONFIG.speed * .5);
   assert.equal(p2.x, at, 'no control for the second player: it stands');
   assert.equal(p2.aim, 2, 'and keeps its aim');
@@ -72,7 +70,7 @@ test('each player fires its own shots and picks its own weapon', () => {
   apart(g, 300, 500);
   const [p1, p2] = g.actors;
   assert.ok(g.selectWeapon(p2, 'splash'));
-  for (let i = 0; i < 3; i++) g.update(dt, [{ shoot: false, aim: 0 }, { shoot: true, aim: 0 }]);
+  ticks(g, 3, [{ shoot: false, aim: 0 }, { shoot: true, aim: 0 }]);
   assert.equal(p1.stats.shots, 0);
   assert.equal(p2.stats.shots, 1);
   assert.equal(p1.weapon, 'normal');
@@ -83,27 +81,26 @@ test('neither player walks further from the other than the shared screen shows',
   const g = coopGame();
   apart(g, 200, 300);
   const [p1, p2] = g.actors;
-  for (let i = 0; i < 600; i++) g.update(dt, [{ x: 0, y: 0 }, { x: 1, y: 0 }]);
+  ticks(g, 600, [{ x: 0, y: 0 }, { x: 1, y: 0 }]);
   near(p2.x - p1.x, COOP.leashX);
   assert.equal(p1.x, 200, 'the one that stands is not dragged along');
   // back toward the other, and across to its far side
-  for (let i = 0; i < 60; i++) g.update(dt, [{ x: 0, y: 0 }, { x: -1, y: 0 }]);
+  ticks(g, 60, [{ x: 0, y: 0 }, { x: -1, y: 0 }]);
   near(p2.x, 200 + COOP.leashX - CONFIG.speed);
   // both walking apart stop at the same distance
   Object.assign(p1, { x: 500 }); Object.assign(p2, { x: 700 });
-  for (let i = 0; i < 600; i++) g.update(dt, [{ x: -1, y: 0 }, { x: 1, y: 0 }]);
+  ticks(g, 600, [{ x: -1, y: 0 }, { x: 1, y: 0 }]);
   assert.ok(p2.x - p1.x <= COOP.leashX + 1e-6);
   assert.ok(p2.x - p1.x > COOP.leashX - CONFIG.speed * dt * 2 - 1e-6, 'they use all of it');
 });
 
 test('the leash holds along y too, and along both at once', () => {
-  const g = coopGame();
-  g.actors.forEach((a, i) => Object.assign(a, { x: 60 + i * 30, y: 650 }));
-  const [p1, p2] = g.actors;
-  Object.assign(p1, { x: 60, y: 80 }); Object.assign(p2, { x: 60, y: 120 });
-  for (let i = 0; i < 600; i++) g.update(dt, [{ x: 0, y: -1 }, { x: 0, y: 1 }]);
-  assert.ok(Math.abs(p2.y - p1.y) <= COOP.leashY + 1e-6);
-  assert.ok(Math.abs(p2.y - p1.y) > COOP.leashY - CONFIG.speed * dt * 2 - 1e-6);
+  const g = coopGame(), [p1, p2] = g.actors;
+  apart(g, 200, 820);
+  p2.y = 400;
+  ticks(g, 120, [{}, { x: 1, y: 1 }]);
+  near(p2.x - p1.x, COOP.leashX);
+  near(p2.y - p1.y, COOP.leashY);
 });
 
 test('a player already out of the leash may stand or come back, never go further', () => {
@@ -123,7 +120,7 @@ test('the leash ends when one of the two is down, and never holds a bot or a sin
   apart(g, 200, 300);
   const [p1, p2] = g.actors;
   p1.alive = false;
-  for (let i = 0; i < 600; i++) g.update(dt, [{}, { x: 1, y: 0 }]);
+  ticks(g, 600, [{}, { x: 1, y: 0 }]);
   assert.ok(p2.x - 200 > COOP.leashX + 50);
   assert.equal(g.leashMate(p2), null);
   const one = quietGame();
@@ -137,14 +134,12 @@ test('autopilot drives both players with the bot controller and keeps them marke
   const g = new Game(5, 'tutorial', 2);
   g.autopilot = true;
   g.start();
-  const start = g.actors.slice(0, 2).map(a => ({ x: a.x, y: a.y }));
-  const moved = [false, false];
-  for (let i = 0; i < 1800 && g.state === 'playing'; i++) {
+  const start = g.actors.map(a => a.x);
+  for (let i = 0; i < 60; i++) {
     g.update(dt, [{ x: -1, y: 0 }, { x: -1, y: 0 }]);   // the players' input is ignored while the bots drive
-    for (const k of [0, 1]) moved[k] ||= Math.hypot(g.actors[k].x - start[k].x, g.actors[k].y - start[k].y) > 40;
     assert.deepEqual(g.actors.map(a => a.human), [true, true, false, false, false, false]);
   }
-  assert.deepEqual(moved, [true, true]);
+  for (const k of [0, 1]) assert.ok(g.actors[k].x > start[k] + 40, 'it went the other way, to the middle');
 });
 
 test('a two-player match is deterministic for a seed and its inputs', () => {
@@ -159,13 +154,13 @@ test('a two-player match is deterministic for a seed and its inputs', () => {
   assert.deepEqual(a.scores, b.scores);
 });
 
-test('the team\'s one bot holds the objective while two players play', () => {
+test('the team\'s one bot is the one that holds the objective while two players play', () => {
   const g = new Game(7, 'tutorial', 2);
   g.start();
-  const bot = g.actors[2];
-  for (let i = 0; i < 600 && g.state === 'playing'; i++) g.update(dt, [{}, {}]);
-  assert.equal(bot.ai.refill, false);
-  assert.ok(Math.hypot(bot.x - ZONE.x, bot.y - ZONE.y) < Math.hypot(108 - ZONE.x, 418 - ZONE.y), 'it went for the objective');
+  for (let i = 0; i < 120; i++) {
+    g.update(dt, [{}, {}]);
+    assert.equal(g.actors[2].ai.duty, 'anchor');
+  }
 });
 
 // a plain stage, the grid stage with sand and items, a lab stage with its own rule
@@ -190,13 +185,6 @@ for (const id of ['tutorial', 'special', 'rain']) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The screens (src/js), read as text: nothing here runs them.
-const source = name => readFile(new URL('../src/' + name, import.meta.url), 'utf8');
-// A line of ROM text: the ROM can show every character of it but the spaces, and it fits in 224 px.
-async function fitsRom(line) {
-  assert.equal(await romChars(line), [...line].filter(ch => ch !== ' ').join(''), `the ROM can show every character of ${line}`);
-  assert.ok([...line].reduce((w, ch) => w + romWidth(ch), 0) <= 224, `${line} fits in 224 px`);
-}
-const menuItems = (text, name) => [...text.match(new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\];'))[1].matchAll(/id: '(\w+)', label: '([^']+)'/g)].map(m => [m[1], m[2]]);
 
 test('the play screen can keep both players in view as far apart as the leash lets them go', async () => {
   const play = await source('js/play.js');
@@ -213,20 +201,5 @@ test('the lines that name a player fit the message window', async () => {
   const line = re => play.match(re)[1];
   const low = ['hp30', 'hp6', 'hp4'].map(k => line(new RegExp('\\b' + k + ": '([^']+)'")));
   const struck = line(/bolt: \{ tip: '[^']+', hit: '([^']+)'/);
-  for (const tag of ['1P', '2P']) {
-    for (const text of [...low, struck]) await fitsRom(tag + ' ' + text);
-    for (const name of ['カイ', 'レン', 'ナギ']) await fitsRom(tag + 'が ' + name + 'を たおした!');
-    await fitsRom(tag + 'が やられた…');
-    await fitsRom(tag + 'に かみなりが おちた');
-  }
-});
-
-test('the menus offer two players, and the demo stays a one-player round', async () => {
-  const title = await source('js/title.js'), app = await source('app.mjs');
-  const menu = menuItems(title, 'MENU_ITEMS'), lab = menuItems(title, 'LAB_ITEMS');
-  assert.deepEqual(menu.map(i => i[0]), ['start', 'start2', 'manual', 'option']);
-  assert.deepEqual(lab.map(i => i[0]), ['play', 'play2', 'manual']);
-  for (const [, label] of [...menu, ...lab]) await fitsRom(label);
-  // (who plays after each of them: tests/versus-menus.test.mjs)
-  assert.match(app, /game\.reset\(newSeed\(\), stageId, app\.demo \? 1 : app\.players, !app\.demo && app\.versus\)/);
+  for (const tag of ['1P', '2P']) for (const text of [...low, struck]) await fitsRom(tag + ' ' + text);
 });

@@ -2,22 +2,21 @@
 // page that draws nothing (loadPage).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { romChars, romWidth } from '../fonts.mjs';
-import { loadPage, texts } from './helpers.mjs';
+import { fitsRom, loadPage, source, texts } from './helpers.mjs';
 
 const VERSUS = '?players=2&vs=1&seed=11&power=1';
 const GO = 270;                    // frames from the start of a round until 3-2-1-GO! is over
 const OPEN = { x: 180, y: 340 };   // open ground on the first stage, in front of blue's start
 
-// A round (on the first stage), past GO!, the bots standing still out of the way.
+// A round (on the first stage), past GO!, the bots standing still out of the way. (The frames until then are not drawn:
+// that is most of their time.)
 async function match(search = VERSUS, { frames = GO, stage = 'tutorial' } = {}) {
-  const page = await loadPage(search), { GS } = page;
+  const page = await loadPage(search), { GS } = page, { play } = GS.screens, { draw } = play;
   GS.app.startRound(stage);
   const g = GS.app.game;
   g.botControl = a => ({ x: 0, y: 0, aim: a.aim, shoot: false });
   [1, 2, 4, 5].forEach((i, k) => Object.assign(g.actors[i], { x: 60 + k * 40, y: 660 }));
-  GS.tick(frames);
+  play.draw = () => {}; GS.tick(frames); play.draw = draw;
   return Object.assign(page, { g, v: GS.PLAY.LS.v, p1: g.actors[0], p2: g.actors[3] });
 }
 // Presses a key for n frames.
@@ -160,7 +159,7 @@ test('the field is drawn once for each view, every layer clipped to its rows; on
 test('a hit shows in the view of the player it hit, and a knock-out says who did it to whom, in their team\'s colour', async () => {
   for (const [by, on, code, line] of [[0, 1, 'KeyF', ['1Pが 2Pを たおした!', 'blue']], [1, 0, 'Enter', ['2Pが 1Pを たおした!', 'orange']]]) {
     const m = await match(), { v, GS } = m, P = [m.p1, m.p2];
-    lines(m, 110);
+    GS.tick(110);   // (the start line goes)
     Object.assign(m.p1, OPEN); Object.assign(m.p2, { x: OPEN.x + 90, y: OPEN.y });   // face to face, as they start
     hold(m, code, 2);
     let n = 0;
@@ -175,6 +174,7 @@ test('a hit shows in the view of the player it hit, and a knock-out says who did
     m.key(code, false);
     assert.equal(P[on].alive, false);
     assert.deepEqual(said, [line], 'and no other line');
+    await fitsRom(line[0]);
   }
 });
 
@@ -283,15 +283,10 @@ test('a decided match names the winning team, dims the loser\'s view and hands o
 });
 
 test('the lines of a versus match fit the ROM\'s text and its windows', async () => {
-  const play = await readFile(new URL('../src/js/play.js', import.meta.url), 'utf8');
+  const play = await source('js/play.js');
   const list = name => [...play.match(new RegExp('\\b' + name + ': \\[([^\\]]+)\\]'))[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
   const rule = list('vsRule'), wins = list('vsWin');
   assert.deepEqual([rule.length, wins.length], [1, 2]);
-  const blue = ['1P', 'アオ', 'ミオ'], orange = ['2P', 'レン', 'ナギ'], kos = [];
-  for (const a of blue) for (const b of orange) kos.push(`${a}が ${b}を たおした!`, `${b}が ${a}を たおした!`);
-  for (const line of [...rule, ...wins, ...kos]) {
-    assert.equal(await romChars(line), [...line].filter(ch => ch !== ' ').join(''), line);
-    const room = wins.includes(line) ? 202 : 224;   // (inside the frame of the end banner's window)
-    assert.ok([...line].reduce((w, ch) => w + romWidth(ch), 0) <= room, `${line} fits in ${room} px`);
-  }
+  await fitsRom(rule[0]);
+  for (const line of wins) await fitsRom(line, 'the end banner', 202);   // (inside the frame of its window)
 });

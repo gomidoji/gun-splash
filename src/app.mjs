@@ -21,10 +21,11 @@ if (!GS || typeof GS.installApp !== 'function') throw new Error('[app] js/core.j
 // ------------------------------------------------------------------ URL switches (testing)
 const query = new URLSearchParams(location.search);
 const SEED = query.has('seed') && Number.isFinite(+query.get('seed')) ? Math.trunc(+query.get('seed')) : null; // ?seed=N
-const AUTO = query.get('auto') === '1';   // ?auto=1: actor 0 is a bot too (needs game.autopilot, see resetGame)
+const AUTO = query.get('auto') === '1';   // ?auto=1: the players' actors are bots too (needs game.autopilot, see resetGame)
 const newSeed = () => (SEED != null ? SEED : Math.floor(Math.random() * 1e8));
-const PLAYERS = query.get('players') === '2' ? 2 : 1;   // ?players=2: rounds start with two players (as the menu's ふたりで あそぶ)
-const VERSUS = PLAYERS === 2 && query.get('vs') === '1';   // ?players=2&vs=1: the two as opponents (たいせん), not co-op
+// ?players=2: two players in the rounds app.startRound starts (tests, the console), &vs=1 as opponents. The menus choose anew.
+const PLAYERS = query.get('players') === '2' ? 2 : 1;
+const VERSUS = PLAYERS === 2 && query.get('vs') === '1';
 
 const STAGE_IDS = STAGES.map(s => s.id);
 const stageNo = id => Math.max(1, STAGE_IDS.indexOf(id) + 1);          // 1..5 (title states stage1..stage5)
@@ -52,7 +53,7 @@ let unveil = null;       // the special stage, once opened, until the stage sele
 // Versus has no progress of its own: while the next round is one (app.players 2 and app.versus), every regular stage
 // is open; the special stage only as the saved progress has it.
 const stageOpen = id => validStage(id) && (UNLOCK_ALL || stageNo(id) <= opened
-  || (app.players === 2 && !!app.versus && !STAGES[stageNo(id) - 1].special));
+  || (app.players === 2 && app.versus && !STAGES[stageNo(id) - 1].special));
 const saveProgress = () => GS.savePrefs(GS.PROGRESS_KEY, { opened });
 function openAfter(id) {
   // stageNo reads any other id as stage 1: a lab stage must never open the next stage
@@ -71,7 +72,7 @@ let lastRegular = 'tutorial';   // the regular stage the stage select opens on w
 // one player). autopilot: the players' actors are driven by botControl too (demo / ?auto=1; see
 // tests/autopilot.test.mjs).
 function resetGame(stageId, autopilot) {
-  game.reset(newSeed(), stageId, app.demo ? 1 : app.players, !app.demo && app.versus);
+  game.reset(newSeed(), stageId, app.demo ? 1 : app.players, app.versus);
   game.autopilot = !!autopilot;
   for (const a of aimAssists) a.reset();
   app.countdown = -1;
@@ -96,8 +97,7 @@ const app = {
   live: true,
   game,                         // the Game instance (screens only read it)
   rules,                        // game.mjs module namespace: CONFIG, STAGES, WEAPONS, ZONE, OBSTACLES, puddleOutline, ...
-  aimAssist: aimAssists[0],     // aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
-  aimAssists,                   // every player's (two players: the second's too)
+  aimAssists,                   // each player's aim.mjs AimAssist for touch / stick aiming (play.js passes scale = CSS px per world unit)
   players: PLAYERS,             // 1, or 2: how many play the next round (title.js sets it; game.players has the match's)
   versus: VERSUS,               // two players: the next round is a versus match, not co-op (game.versus has the match's)
   selectedStage: 'tutorial',    // 'tutorial' | 'lanes' | 'alleys' | 'maze' | 'special', or a lab stage's id

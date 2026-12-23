@@ -2,10 +2,21 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInThisContext } from 'node:vm';
+import { romChars, romWidth } from '../fonts.mjs';
 import { Game, CONFIG } from '../src/game.mjs';
+
+// A file of src/ as text.
+export const source = name => readFile(new URL('../src/' + name, import.meta.url), 'utf8');
 
 // Equal within 1e-6.
 export const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
+
+// A line of ROM text (`where` names it in the messages): the ROM can show every character of it but the spaces, and it
+// fits in `room` px.
+export async function fitsRom(line, where = 'ROM text', room = 224) {
+  assert.equal(await romChars(line), line.replaceAll(' ', ''), `${where}: the ROM can show every character of ${line}`);
+  assert.ok([...line].reduce((w, ch) => w + romWidth(ch), 0) <= room, `${where}: ${line} fits in ${room} px`);
+}
 
 // A game (by default the stage-less layout, seed 42, one player), started, with every bot standing still, keeping its
 // aim and never firing.
@@ -57,6 +68,17 @@ export function apart(g, x0, x1) {
   g.actors.filter(a => a.human).forEach((a, p) => Object.assign(a, { x: p ? x1 : x0, y: 80 }));
 }
 
+// For a match whose two teams start as each other's 180° image: the one random thing a bot has, made the same for each
+// bot and its image ...
+export const evenBots = g => { for (let r = 0; r < 3; r++) g.actors[3 + r].ai.phase = g.actors[r].ai.phase; };
+// ... and that a and b are each other's image (a little float noise: 1200 - x is not always exact).
+export function alike(a, b, at) {
+  assert.ok(Math.hypot(a.x + b.x - CONFIG.width, a.y + b.y - CONFIG.height) < .01, `positions at ${at}`);
+  assert.ok(Math.abs(Math.sin(a.aim - b.aim)) < .01 && Math.cos(a.aim - b.aim) < 0, `aims at ${at}`);
+  const state = c => [c.alive, c.firing, c.weapon, c.hp, Math.round(c.water * 1e6), c.stats.shots, c.stats.hits, c.stats.kills];
+  assert.deepEqual(state(a), state(b), `state at ${at}`);
+}
+
 // n updates of 1/60 s, all with the same input.
 export function ticks(g, n, input = {}) {
   for (let i = 0; i < n; i++) g.update(1 / 60, input);
@@ -101,7 +123,7 @@ export async function loadApp(search = '', opened = 1) {
 // Gamepad API reports (pad() makes one); mouse(type, x, y, button): a pointer event at a point of the 256x224 screen;
 // store: what the page has saved.
 export async function loadPage(search = '') {
-  const src = name => new URL('../src/' + name, import.meta.url), on = {}, pads = [], store = new Map();
+  const on = {}, pads = [], store = new Map();
   const listen = (type, fn) => (on[type] ??= []).push(fn), fire = (type, e) => (on[type] ?? []).forEach(fn => fn(e));
   const blank = (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
   const canvas = () => {
@@ -116,15 +138,15 @@ export async function loadPage(search = '') {
     document: { body: {}, hidden: false, createElement: canvas, addEventListener: listen, getElementById: () => null, querySelector: () => null,
       hasFocus: () => true, documentElement: { classList: { add() {}, toggle() {} } } },
     location: { search, hash: '', pathname: '/' }, navigator: { getGamepads: () => pads }, requestAnimationFrame() {},
+    ImageData: function (w, h) { return blank(w, h); },   // (the title's logo)
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
   };
   for (const [k, value] of Object.entries(page)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-  const html = await readFile(src('index.html'), 'utf8');
-  for (const [, file] of html.matchAll(/<script src="\.\/(js\/[\w-]+\.js)"><\/script>/g)) {
-    if (file !== 'js/shell.js') runInThisContext(await readFile(src(file), 'utf8'), { filename: file });
+  for (const [, file] of (await source('index.html')).matchAll(/<script src="\.\/(js\/[\w-]+\.js)"><\/script>/g)) {
+    if (file !== 'js/shell.js') runInThisContext(await source(file), { filename: file });
   }
   const { GS } = page.window, rom = canvas();
-  await import(src(`app.mjs?page=${++pages}`));
+  await import(`../src/app.mjs?page=${++pages}`);
   await GS.boot({ rom });
   return {
     GS, pads, store,

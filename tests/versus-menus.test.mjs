@@ -2,11 +2,8 @@
 // js/result.js), run in a stand-in page that draws nothing (loadPage).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { romChars, romWidth } from '../fonts.mjs';
 import { ZONE, distance, puddleOutline } from '../src/game.mjs';
 import { loadPage, texts } from './helpers.mjs';
-
-globalThis.ImageData ??= class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } };   // (the title's logo)
 
 // The page. said: what it spoke; run(n): n frames, each with the promises it settles (a fade ends in one);
 // press(...codes): keys, one after the other; mode(): who plays the next round. Any warning or error fails the test
@@ -24,14 +21,10 @@ async function open(t, search = '') {
   return { ...page, said, run, press, menu, at, mode: () => [GS.app.players, GS.app.versus] };
 }
 const inside = (b, [x, y, w, h]) => b.x0 >= x && b.x1 <= x + w && b.y0 >= y && b.y1 <= y + h;
-// The ROM can show them, inside `box` (the action-safe area), and none covers another.
-async function fits(seen, box = [8, 8, 240, 208]) {
+// They are inside `box` (the action-safe area), and none covers another. (A line the ROM cannot show warns: see open.)
+function fits(seen, box = [8, 8, 240, 208]) {
   for (const b of seen) {
     assert.ok(inside(b, box), `${b.s} at x${b.x0}-${b.x1 - 1} y${b.y0}-${b.y1 - 1} is inside ${box}`);
-    if (b.name === 'text16') {
-      assert.equal(await romChars(b.s), [...b.s].filter(ch => ch !== ' ').join(''), `the ROM can show every character of ${b.s}`);
-      assert.ok([...b.s].reduce((w, ch) => w + romWidth(ch), 0) <= 224, `${b.s} fits in 224 px`);
-    }
     for (const o of seen) assert.ok(o === b || o.x0 >= b.x1 || o.x1 <= b.x0 || o.y0 >= b.y1 || o.y1 <= b.y0, `${b.s} and ${o.s} do not overlap`);
   }
 }
@@ -142,11 +135,11 @@ test('the choice fits in the window of the menu, and in the bottom row of the la
   for (const line of [['1P', '+', '2P', ' VS CPU'], ['1P', ' VS ', '2P']]) {
     const [box] = boxes.splice(0).slice(-1), seen = texts(GS).filter(b => b.y1 > box[1] && b.y0 < box[1] + box[3]);
     assert.deepEqual(labels(seen), ['ふたりで あそぶ', 'きょうりょく', 'たいせん', ...line]);
-    await fits(seen, [box[0] + 8, box[1] + 4, box[2] - 16, box[3] - 8]);
+    fits(seen, [box[0] + 8, box[1] + 4, box[2] - 16, box[3] - 8]);
     await press('ArrowDown');
   }
   GS.app.showLab(); await run(20); await press('ArrowRight', 'Enter');
-  await fits(texts(GS));
+  fits(texts(GS));
   assert.deepEqual(labels(texts(GS).filter(b => b.y0 === 200)), ['きょうりょく', 'たいせん']);
 });
 
@@ -157,7 +150,7 @@ test('the stage select says who plays, has every regular stage open in たいせ
   for (let n = 1; n <= 5; n++) {
     Object.assign(GS.app, { players: 2, versus: true });
     const vs = await page(n), text = vs.map(b => b.s);
-    await fits(vs);
+    fits(vs);
     assert.deepEqual(tag(vs).map(b => [b.s, b.set, b.x1]), [['1P', 'H7', 200], [' VS ', 'H0', 232], ['2P', 'H8', 248]]);
     assert.equal(text.includes(LOCKED), n === 5);
     // what one player's card says and is not so here: the first stage's CPUs do not wait, and a win opens nothing
