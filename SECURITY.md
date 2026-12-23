@@ -37,7 +37,7 @@
 
 次のものは、脆弱性としては扱いません。
 
-- 自分のステージの進みぐあいや設定を書きかえること。ひとりで遊ぶゲームなので、困る人がいません（`?unlock=1` などのテスト用スイッチも仕様です）。
+- 自分のステージの進みぐあいや設定を書きかえること。通信対戦のないゲームなので、困る人がいません（`?unlock=1` などのテスト用スイッチも仕様です）。
 - ほかの人が配っている、中身を変えた `play.html`。公式のものは、このリポジトリと、その README にあるリンクだけです。見つけたときは、配っているサイトに知らせてください。
 - ゲームを置いているサイトや、ブラウザそのものの問題
 - 遊びの不具合や BOT の強さの話（ふつうの Issue にどうぞ）
@@ -90,7 +90,7 @@ For example:
 
 These are not treated as vulnerabilities:
 
-- Changing your own stage progress or settings. It is a single-player game, so nobody is harmed (test switches such as `?unlock=1` are intended, too).
+- Changing your own stage progress or settings. The game has no online play, so nobody is harmed (test switches such as `?unlock=1` are intended, too).
 - A modified `play.html` that someone else hands out. The only official ones are this repository and the links in its README. If you find one, please tell the site that hosts it.
 - Problems in the site that hosts the game, or in the browser itself
 - Gameplay bugs and bot strength (an ordinary issue is the place for those)
