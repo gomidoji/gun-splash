@@ -20,7 +20,7 @@ export const WEAPONS = Object.freeze([
   Object.freeze({ id: 'splash', range: 120, damage: 6, interval: .8, cost: 15, pellets: 5, spread: .56, speed: 470, pierce: false }),
   Object.freeze({ id: 'long', range: 1400, damage: 45, interval: 15, cost: 25, pellets: 1, spread: 0, speed: 100000, pierce: true }),
 ]);
-// Sand (the special stage, the forest lab stage): a block that stands like a wall until shots wear its hp down. dig:
+// Sand (the special stage, the forest and cake lab stages): a block that stands like a wall until shots wear its hp down. dig:
 // what a sand cell adds to a bot's route cost (px of walking), the time and water it takes to shoot through.
 export const SAND = Object.freeze({ hp: 18, dig: 200 });
 // Items lie in some sand blocks and drop when the block breaks; walking over one takes it. Where they lie changes with
@@ -62,6 +62,18 @@ export const LIGHTNING_RULES = Object.freeze({ every: 4.5, delay: 3, r: 55, dama
 // its rect, and for `hold` seconds after the last one has left; else it is shut. A shut door stops every shot and
 // every line of sight or fire, a long barrel's beam too. It never stops a body: it is open before one gets to it.
 export const DOOR_RULES = Object.freeze({ reach: 40, hold: .6 });
+// The cake (a stage with cake): 5 x 3 pieces of `size` px. Every `every` s, from the start on, the next step of
+// `order` (pieces as [column, row], each with its 180° image) is eaten, marked for `warn` s before. The middle one stays.
+// Who still stands there is tossed to the nearest floor: `damage` (never the last HP), no shot hits it for `air` s.
+// A hole stops bodies, not shots; edge: how near one a body's middle gets. heed: a bot sees the mark under its own feet
+// this long before the bite (at random between the two). treats: what is in the strawberries.
+export const CAKE_RULES = Object.freeze({ size: 240, every: 10, warn: 3, damage: 30, air: .5, edge: 8, heed: Object.freeze([-.3, 1.2]),
+  order: Object.freeze([[[0, 0], [4, 0]], [[0, 1]], [[3, 0]], [[1, 0]], [[1, 1]], [[2, 0]]]),
+  treats: Object.freeze(['heal', 'heal', 'heal', 'dash', 'nozzle', 'coat', 'endless', 'bucket']) });
+// Its steps in the order they go: when (match time), and the pieces as rects.
+export const cakeSteps = () => CAKE_RULES.order.map((step, n) => ({ at: n * CAKE_RULES.every,
+  pieces: step.flatMap(([c, r]) => [[c, r], [4 - c, 2 - r]])
+    .map(([c, r]) => ({ x: c * CAKE_RULES.size, y: r * CAKE_RULES.size, w: CAKE_RULES.size, h: CAKE_RULES.size })) }));
 const weaponById = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
 export const selectedWeapon = a => weaponById(a.weapon);
 // The water a paid shot of weapon `id` (default: a's own) takes from a: nothing while the endless tank (item) lasts.
@@ -97,6 +109,8 @@ const placePools = (positions, phases, compact = false) => PUDDLES.map((p,i) => 
 // A grid stage is laid out on 48 px cells (25 x 15, rows from the top): R rock (a wall that never breaks), S sand
 // (breaks when shot), anything else open ground.
 export const CELL = 48;
+// the middle of cell i (numbered row by row)
+const cellCenter = (i, cols) => ({ x: (i % cols) * CELL + CELL / 2, y: Math.floor(i / cols) * CELL + CELL / 2 });
 const gridCells = (rows, ch) => rows.flatMap((row, r) => [...row].flatMap((cell, c) => cell === ch
   ? [{ x: c * CELL, y: r * CELL, w: CELL, h: CELL }] : []));
 // The special stage: the zone sits in a fort of sand with rock corners, so it has to be dug open. A sand hedge stands
@@ -178,6 +192,24 @@ const FOREST = [
   '..................S......',
   '.........................',
 ];
+// The cake lab stage. S: a strawberry with an item in it, R: a candle.
+const CAKE = [
+  '.........................',
+  '.........S...............',
+  '..S............S.S....S..',
+  '.........................',
+  '.........................',
+  '............R............',
+  '......S...........S......',
+  '..........R...R..........',
+  '......S...........S......',
+  '............R............',
+  '.........................',
+  '.........................',
+  '..S....S.S............S..',
+  '...............S.........',
+  '.........................',
+];
 // Experimental stages, played one at a time with ?lab=<id> (app.mjs): outside the stage select, the unlock order, the
 // title demo and the manual, and a win on one saves nothing. Same rules as the stages above (4 pools, rotational
 // symmetry; tests/stages.test.mjs runs on both lists). A good one moves up into STAGES with its ROM text and manual
@@ -246,6 +278,14 @@ export const LAB_STAGES = [
     pools:placePools([[190,560,0],[1010,160,Math.PI],[600,210,0],[600,510,Math.PI]], [2.6, 2])
       .map((p, i) => i < 2 ? {...p, start:30} : {...p, rx:150, ry:90, capacity:500, start:50}),
     taps:[[340,610],[860,110],[400,120],[800,600]]},
+  // A cake that is eaten piece by piece (CAKE_RULES), down to the zone's own. Its water goes with it, so the pools start
+  // full.
+  {id:'cake', name:'たべられるケーキ', level:'じっけん', difficulty:2, cake:true, items:true, grid:true,
+    description:'サンタが10秒ごとにひとくちずつガブッとたべていくケーキの上でたたかう。フォークのかげからにげろ。のこり40秒は陣地のまわりしか残らない。',
+    obstacles:gridCells(CAKE, 'R'), blocks:gridCells(CAKE, 'S'),
+    pools:placePools([[345,118,0],[855,602,Math.PI],[600,115,0],[600,605,Math.PI]], [1.7, 3.3])
+      .map((p, i) => i < 2 ? {...p, capacity:150, start:150} : {...p, rx:98, ry:60, capacity:300, start:300}),
+    taps:[[270,200],[930,520],[510,205],[690,515]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -330,6 +370,8 @@ function firstHit(list, a, p, pad, skip) {
   return best;
 }
 const centerOf = o => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+// whether p lies on one of the pieces, or within `edge` of it
+const onPiece = (p, pieces, edge = 0) => pieces.some(h => p.x > h.x - edge && p.x < h.x + h.w + edge && p.y > h.y - edge && p.y < h.y + h.h + edge);
 // how far point p is from rect r (0 inside it)
 const rectDistance = (p, r) => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
 // How far along (dx, dy) from p a shot gets before the arena edge (BULLET_MARGIN inside the frame): at most `fraction`.
@@ -357,11 +399,11 @@ function validPosition(x, y, radius = CONFIG.radius, obstacles = OBSTACLES) {
 // A small navigation graph around the covers keeps the bots from walking into walls. The edges are worked out when
 // first needed (a stage with many blocks has many corners, and its bots plan on the grid instead).
 const NAV_PADDING = CONFIG.radius - .25;
-function navigation(obstacles) {
+function navigation(obstacles, keep = () => true) {
   const NAV = obstacles.flatMap(o => {
     const m = CONFIG.radius + 7;
     return [{ x: o.x - m, y: o.y - m }, { x: o.x + o.w + m, y: o.y - m }, { x: o.x - m, y: o.y + o.h + m }, { x: o.x + o.w + m, y: o.y + o.h + m }];
-  }).filter(p => validPosition(p.x, p.y, CONFIG.radius, obstacles));
+  }).filter(p => validPosition(p.x, p.y, CONFIG.radius, obstacles) && keep(p));
   let edges = null;
   return { NAV, get EDGES() {
     return edges ||= NAV.map(a => NAV.map((b, i) => ({ i, d: distance(a, b) })).filter(e => e.d > 0 && clearPath(a, NAV[e.i], NAV_PADDING, obstacles)));
@@ -452,6 +494,9 @@ export class Game {
     this.blocks = (this.stage?.blocks || []).map((b, id) => ({ id, x: b.x, y: b.y, w: b.w, h: b.h, sand: true,
       hp: SAND.hp, hitFlash: 0, item: null, glow: false, brokenAt: null }));
     this.obstacles = this.blocks.length ? [...this.solid, ...this.blocks] : this.solid;
+    // The cake (null without): its steps, how many are eaten, the marked one; holes: the eaten pieces
+    this.cake = this.stage?.cake ? { steps: cakeSteps(), eaten: 0, marks: null } : null;
+    this.holes = [];
     this.nav = navigation(this.obstacles);
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
     // doors: the stage's sliding doors (DOOR_RULES). open: whether it is open; wait: seconds it stays open with nobody
@@ -490,13 +535,18 @@ export class Game {
         flinch: 0, fireLock: 0, flinchGuard: 0, recoil: 0, recoilAim: 0, charge: 0, chargeAim: 0, tapId: null,
         ai: { refill: role === 1 && !human, goal: null, think: 0, waypoint: null, pathTime: 0, avoidSupplyUntil: 0, lastHp: CONFIG.health, mode: 'objective', duty: 'advance', aimTime: 0, aimTarget: null, aimAngle: 0, longEscape: null, phase: this.random() * Math.PI * 2 },
         buffs: { dash: 0, nozzle: 0, coat: 0, endless: 0 },   // seconds left of each item effect
+        air: 0, airFrom: null,   // tossed off the cake: seconds left in the air, and where it was
         stats: { shots: 0, weakShots: 0, hits: 0, kills: 0, refilled: 0, capture: 0 } };
     });
     // Items (a stage with items: true), new for every match: one or two blocks picked at random glow, and every other
     // block hides one by a small chance; the kinds are at random too. relightAt: when a broken glowing block's
     // successor lights up.
     this.relightAt = [];
-    if (this.stage?.items && this.blocks.length) {
+    if (this.cake) for (const b of this.blocks) {
+      b.item = CAKE_RULES.treats[Math.floor(this.random() * CAKE_RULES.treats.length)];
+      b.glow = true;
+    }
+    else if (this.stage?.items && this.blocks.length) {
       const glowing = 1 + Math.floor(this.random() * ITEM_RULES.glow);
       for (let i = 0; i < glowing; i++) this.lightBlock();
       for (const b of this.blocks) if (!b.item && this.random() < ITEM_RULES.hidden) b.item = this.randomItem();
@@ -509,6 +559,7 @@ export class Game {
     this.initialTotalWater = this.actors.reduce((s, a) => s + a.water, 0) + this.remainingWater();
     this.teamSightings = [new Map(), new Map()];
     this.terrainCosts = [null, null];
+    if (this.cake) this.markPieces();
     // Stage AI graphs, one per team: the cover navigation points, every pool center and four points around the
     // objective, sorted top to bottom (left to right in a row) for blue and the other way round for orange (sideOrder).
     // The stage turned 180° onto itself takes node i of the one to node i of the other, so where two routes cost the
@@ -543,8 +594,7 @@ export class Game {
   // grows with exposure, mud and allies' routes as there; a sand cell also costs its digging (SAND.dig, twice that
   // with too little water for paid shots). Rocks and the arena edge are closed.
   gridPaths(a, threats, allies, urgent) {
-    const { cols, rows, cell } = this.grid, n = cols * rows;
-    const center = i => ({ x: (i % cols) * CELL + CELL / 2, y: Math.floor(i / cols) * CELL + CELL / 2 });
+    const { cols, rows, cell, doom } = this.grid, n = cols * rows, center = i => cellCenter(i, cols);
     const cellOf = p => clamp(Math.floor(p.y / CELL), 0, rows - 1) * cols + clamp(Math.floor(p.x / CELL), 0, cols - 1);
     // Risk and mud per cell are cached per team for .7 s, or until the known threats or the sand change.
     const signature = threatSignature(threats) + '#' + this.blockVersion;
@@ -568,11 +618,13 @@ export class Game {
     }
     const caution = routeCaution(a, urgent);
     const dig = SAND.dig * (hasWaterShot(a) ? 1 : 2);
-    const open = i => cell[i] !== -2, sandAt = i => cell[i] >= 0 && this.blocks[cell[i]].hp > 0;
+    // A marked piece of cake is closed; one who stands on it walks off it, or does not know yet (heed).
+    const start = cellOf(a), inside = !!doom?.[start], shun = doom && this.time >= a.ai.heed ? doom : null;
+    const open = i => cell[i] !== -2 && (inside || !shun?.[i]), sandAt = i => cell[i] >= 0 && this.blocks[cell[i]].hp > 0;
     const costs = new Float64Array(n).fill(Infinity), previous = new Int16Array(n).fill(-1), done = new Uint8Array(n);
     // orange takes the cells and the neighbours in the opposite order (cell i turned 180° is cell n-1-i), so equal
     // routes are settled the same way for both teams (see the terrain graphs)
-    const start = cellOf(a), queue = minQueue(a.team ? i => n - 1 - i : i => i), steps = a.team ? [1, 0, -1] : [-1, 0, 1];
+    const queue = minQueue(a.team ? i => n - 1 - i : i => i), steps = a.team ? [1, 0, -1] : [-1, 0, 1];
     costs[start] = 0;
     queue.push(0, start);
     while (queue.size()) {
@@ -587,7 +639,7 @@ export class Game {
         const side1 = ur * cols + c, side2 = r * cols + uc;
         if (dc && dr && (!open(side1) || !open(side2) || sandAt(side1) || sandAt(side2) || sandAt(v))) continue;
         const value = costs[u] + (dc && dr ? CELL * Math.SQRT2 : CELL)
-          * (1 + caution * (cache.risk[u] + cache.risk[v]) / 2 + cache.mud[v] + crowd[v]) + (sandAt(v) ? dig : 0);
+          * (1 + caution * (cache.risk[u] + cache.risk[v]) / 2 + cache.mud[v] + crowd[v] + (shun?.[v] ? 4 : 0)) + (sandAt(v) ? dig : 0);
         if (value < costs[v]) {
           costs[v] = value;
           previous[v] = u;
@@ -620,7 +672,7 @@ export class Game {
       // read: most callers compare costs only
       to: target => {
         const t = cellOf(target);
-        if (!this.validPosition(target.x, target.y) || !Number.isFinite(costs[t])) return noRoute();
+        if (!this.validPosition(target.x, target.y) || !Number.isFinite(costs[t]) || shun?.[t]) return noRoute();
         let raw = null, length = null, points = null;
         return {
           cost: costs[t] + distance(center(t), target),
@@ -633,16 +685,26 @@ export class Game {
   // Whether a can set off toward p: the cover graph has a first step there; on a grid stage, no rock is in the way
   // (sand on the way is dug).
   canHead(a, p) {
-    return this.grid ? clearPath(a, p, NAV_PADDING, this.solid) : distance(a, this.nextWaypoint(a, p)) > 1;
+    return this.grid ? clearPath(a, p, NAV_PADDING, this.solid) && this.clearFloor(a, p) : distance(a, this.nextWaypoint(a, p)) > 1;
   }
   // pad: half the width of what goes along the line. A line of sight or fire (thinner than a body) also ends at a
-  // shut door; a body's line (NAV_PADDING) does not, as doors open for bodies.
+  // shut door; a body's line (NAV_PADDING) does not, as doors open for bodies, but it needs a floor.
   clearPath(a, b, pad = 0) {
-    return clearPath(a, b, pad, this.obstacles) && (pad >= NAV_PADDING || !this.shut.length || clearPath(a, b, pad, this.shut));
+    return clearPath(a, b, pad, this.obstacles) && (pad >= NAV_PADDING ? this.clearFloor(a, b) : !this.shut.length || clearPath(a, b, pad, this.shut));
   }
+  // The floor from a to b: no hole in it and, unless a stands on it, no piece of cake about to go.
+  clearFloor(a, b) {
+    if (!this.cake) return true;
+    const pad = CAKE_RULES.edge - .25;
+    return clearPath(a, b, pad, this.holes) && (!this.cake.marks || this.doomed(a) || clearPath(a, b, pad, this.cake.marks.pieces));
+  }
+  // whether p lies on a marked piece (or as near as a body may not come to a hole)
+  doomed(p) { return !!this.cake?.marks && onPiece(p, this.cake.marks.pieces, CAKE_RULES.edge); }
   // what stops a shot now: the obstacles and the shut doors (for longRayEnd)
   shotStops() { return this.shut.length ? [...this.obstacles, ...this.shut] : this.obstacles; }
-  validPosition(x, y) { return validPosition(x, y, CONFIG.radius, this.obstacles); }
+  validPosition(x, y) {
+    return validPosition(x, y, CONFIG.radius, this.obstacles) && !(this.holes.length && onPiece({ x, y }, this.holes, CAKE_RULES.edge));
+  }
   nextWaypoint(a, b) { return nextWaypoint(a, b, this.nav, this.obstacles); }
   knownThreats(a, visible, allies) {
     const memory = this.teamSightings[a.team];
@@ -907,6 +969,7 @@ export class Game {
   }
   // One bot decision per tick. The steps run in this order and share their working values through ctx.
   botControl(a, dt) {
+    if (this.cake) this.noticeMark(a);
     const ctx = this.perceive(a, dt);
     this.assignDuties(ctx);
     this.planGoal(ctx);
@@ -917,6 +980,7 @@ export class Game {
     this.aimAndChooseWeapon(ctx);
     this.shootSand(ctx);
     this.applyProfileLimits(ctx);
+    if (this.cake?.marks) this.leavePiece(ctx);
     if (this.rain?.marks.length) this.dodgeLightning(ctx);
     this.dodgeLockedBeam(ctx);
     return { x: ctx.mx, y: ctx.my, aim: ctx.aim, shoot: ctx.shoot };
@@ -1126,7 +1190,7 @@ export class Game {
       const route = ai.route;
       // (sand on the route is dug, not walked around: only the walls that never break make a new route)
       if (!route || ai.pathTime <= 0 || distance(route.target, travelGoal) > 30 || hurt
-        || route.points[0] && !clearPath(a, route.points[0], NAV_PADDING, this.solid)) {
+        || route.points[0] && !(clearPath(a, route.points[0], NAV_PADDING, this.solid) && this.clearFloor(a, route.points[0]))) {
         const plan = (ctx.paths || this.terrainPaths(a, threats, allies, urgent)).to(travelGoal);
         ai.route = { points: plan.points, target: { x: travelGoal.x, y: travelGoal.y } };
         ai.pathTime = .9 + a.role * .07;
@@ -1278,7 +1342,7 @@ export class Game {
     if (!this.blocks.length || ctx.shoot || a.charge > 0) return;
     let target = ai.dig?.hp > 0 ? ai.dig : null;
     if (!target && a.water >= 20 && !ai.refill) {
-      target = this.blocks.filter(o => o.hp > 0 && o.glow && distance(a, centerOf(o)) < 230
+      target = this.blocks.filter(o => o.hp > 0 && o.glow && distance(a, centerOf(o)) < 230 && !this.doomed(centerOf(o))
         && firstHit(this.obstacles, a, centerOf(o), 2) === o)
         .sort((o, q) => distance(a, o) - distance(a, q))[0] || null;
     }
@@ -1309,6 +1373,37 @@ export class Game {
     ctx.mx = mx;
     ctx.my = my;
     ctx.shoot = shoot;
+  }
+  // The floor changed for bot a: it plans anew.
+  rethink(a) { Object.assign(a.ai, { think: 0, pathTime: 0, route: null, tactic: null, approach: null, longEscape: null }); }
+  // The moment a bot sees the mark under its own feet (heed).
+  noticeMark(a) {
+    if (a.ai.heed > 0 && this.time >= a.ai.heed) { a.ai.heed = 0; this.rethink(a); }
+  }
+  // On a marked piece that it has noticed, a bot takes the shortest clear way off it; off it, it does not walk in.
+  leavePiece(ctx) {
+    const { a, ai } = ctx;
+    if (this.time < ai.heed) return;
+    if (!this.doomed(a)) {
+      if (this.doomed({ x: a.x + ctx.mx * 12, y: a.y })) ctx.mx = 0;
+      if (this.doomed({ x: a.x, y: a.y + ctx.my * 12 })) ctx.my = 0;
+      return;
+    }
+    const h = this.cake.marks.pieces.find(q => onPiece(a, [q], CAKE_RULES.edge)), out = CAKE_RULES.edge + 6, side = a.team ? -1 : 1;
+    let best = null;
+    for (const turn of [1, -1]) for (const slide of [0, 60, -60, 120, -120]) for (const p of [
+      { x: side * turn > 0 ? h.x + h.w + out : h.x - out, y: clamp(a.y + side * slide, h.y, h.y + h.h) },
+      { x: clamp(a.x + side * slide, h.x, h.x + h.w), y: side * turn > 0 ? h.y + h.h + out : h.y - out }]) {
+      if (this.doomed(p) || !this.validPosition(p.x, p.y) || !this.clearPath(a, p, NAV_PADDING)) continue;
+      const cost = distance(a, p) + distance(p, ZONE) * .15;
+      if (!best || cost < best.cost - 1e-6) best = { ...p, cost };
+    }
+    if (!best) return;
+    const d = distance(a, best);
+    ctx.mx = (best.x - a.x) / d;
+    ctx.my = (best.y - a.y) / d;
+    ai.aimTime = 0;
+    ai.mode = 'evade';
   }
   // In a mark's last `heed` s a bot walks out by the shortest clear way; outside, it does not walk in.
   dodgeLightning(ctx) {
@@ -1415,6 +1510,7 @@ export class Game {
     this.time = Math.min(CONFIG.duration, this.finaleEndsAt ?? CONFIG.duration, this.time + dt);
     this.advanceEffects(dt);
     if (this.stage?.regrow) this.regrowBlocks();   // before anyone moves
+    if (this.cake) this.serveCake();
     this.moveActors(dt, input);
     const live = this.actors.filter(a => a.alive);
     this.separateBodies(live);
@@ -1449,6 +1545,7 @@ export class Game {
       a.flinch = Math.max(0, a.flinch - dt);
       a.fireLock = Math.max(0, a.fireLock - dt);
       a.flinchGuard = Math.max(0, a.flinchGuard - dt);
+      a.air = Math.max(0, a.air - dt);
       for (const k in a.buffs) if (a.buffs[k] > 0) a.buffs[k] = Math.max(0, a.buffs[k] - dt);
     }
     // a player's input is taken as numbers only: one NaN or Infinity would stay in the actor's position for good
@@ -1459,8 +1556,8 @@ export class Game {
       return { x: finite(i.x), y: finite(i.y), aim: Number.isFinite(i.aim) ? i.aim : a.aim, shoot: !!i.shoot };
     });
     live.forEach((a, i) => {
-      const control = controls[i];
-      const tap = Math.hypot(control.x, control.y) < 1e-8 ? this.tapInReach(a) : null;
+      const control = a.air > 0 ? { x: 0, y: 0, aim: a.aim, shoot: false } : controls[i];
+      const tap = !a.air && Math.hypot(control.x, control.y) < 1e-8 ? this.tapInReach(a) : null;
       a.tapId = null;
       a.aim = control.aim;
       a.firing = control.shoot && !tap && a.recoil <= 1e-8;
@@ -1558,7 +1655,7 @@ export class Game {
   refillFromPuddles(live, dt) {
     for (const p of this.puddles) {
       if (p.water <= 0) continue;
-      const requests = live.filter(a => !a.tapId && insidePuddle(a, p)).map(a => ({
+      const requests = live.filter(a => !a.tapId && !a.air && insidePuddle(a, p)).map(a => ({
         a, amount: Math.min(CONFIG.capacity - a.water, (a.firing ? CONFIG.firingRefillRate : CONFIG.refillRate) * dt)
       }));
       const wanted = requests.reduce((s, r) => s + r.amount, 0), ratio = wanted > p.water ? p.water / wanted : 1;
@@ -1610,7 +1707,7 @@ export class Game {
         if (sand) for (const s of sand) if (s.t < fraction) this.damageBlock(s.o, b.damage);
       }
       b.hitIds ||= [];
-      const hits = this.actors.filter(a => a.alive && a.team !== b.team && !b.hitIds.includes(a.id))
+      const hits = this.actors.filter(a => a.alive && a.team !== b.team && !a.air && !b.hitIds.includes(a.id))
         .map(a => ({ a, t: segmentCircle(b, end, a, CONFIG.radius + 3) }))
         .filter(h => h.t !== null && h.t < wall).sort((a, b) => a.t - b.t);
       let stopped = false;
@@ -1661,8 +1758,9 @@ export class Game {
       this.time = CONFIG.duration;
       this.finishByScore('タイムアップ');
     } else {
-      // Start once, even with shots in flight. Free weak shots cannot postpone the deadline.
-      if (this.finaleEndsAt === null && this.remainingWater() <= 1e-7
+      // Start once, even with shots in flight. Free weak shots cannot postpone the deadline; on the cake a bucket
+      // that still lies there does.
+      if (this.finaleEndsAt === null && this.remainingWater() <= 1e-7 && !(this.cake && this.items.some(i => i.kind === 'bucket'))
         && this.actors.filter(a => a.alive).every(a => !hasWaterShot(a))) {
         this.finaleEndsAt = Math.min(CONFIG.duration, this.time + CONFIG.finaleDuration);
         this.emit('finale');
@@ -1834,6 +1932,74 @@ export class Game {
       r.marks.push({ id: r.bolts++, x, y, r: L.r, at: this.time, strikeAt: this.time + L.delay });
     }
   }
+  // The cake: the next step's pieces are marked, then eaten (CAKE_RULES).
+  serveCake() {
+    const k = this.cake;
+    if (k.marks && this.time >= k.marks.at - 1e-9) this.eatPieces();
+    if (!k.marks && this.time >= k.steps[k.eaten]?.at - CAKE_RULES.warn - 1e-9) this.markPieces();
+  }
+  // Bots off the marked pieces keep off them from now on; one on them notices some time later.
+  markPieces() {
+    const k = this.cake, { cell, cols } = this.grid, [lo, hi] = CAKE_RULES.heed;
+    k.marks = k.steps[k.eaten];
+    this.grid.doom = Uint8Array.from(cell, (_, i) => onPiece(cellCenter(i, cols), k.marks.pieces));
+    for (const a of this.actors) a.ai.heed = this.doomed(a) ? k.marks.at - lo - this.random() * (hi - lo) : 0;
+    this.floorChanged();
+  }
+  // The marked pieces go, with all that lies on them (their water is lost).
+  eatPieces() {
+    const k = this.cake, { cell, cols } = this.grid, { pieces } = k.marks, gone = p => onPiece(p, pieces);
+    k.eaten++;
+    k.marks = this.grid.doom = null;
+    this.holes.push(...pieces);
+    for (const o of this.blocks) if (o.hp > 0 && gone(centerOf(o))) {
+      o.hp = 0; o.item = null; o.glow = false;
+      this.obstacles.splice(this.obstacles.indexOf(o), 1);
+    }
+    for (const p of [...this.puddles, ...this.taps]) if (gone(p)) { this.discardedWater += p.water; p.water = 0; p.gone = true; }
+    for (let i = this.items.length; i--;) if (gone(this.items[i])) this.items.splice(i, 1);
+    for (let i = 0; i < cell.length; i++) if (gone(cellCenter(i, cols))) cell[i] = -2;
+    this.blockVersion++;
+    for (const a of this.actors) {
+      a.ai.heed = 0;
+      if (a.alive && onPiece(a, pieces, CAKE_RULES.edge)) this.tossOff(a, gone(a));
+    }
+    if (k.eaten === k.steps.length) for (const side of [-1, 1]) {   // the last piece: a full tank on two of its corners
+      const p = { x: ZONE.x + side * 92, y: ZONE.y - side * 92 };
+      this.items.push({ id: this.nextItem++, kind: 'bucket', ...p });
+      this.effects.push({ kind: 'glow', ...p, life: .5 });
+    }
+    this.floorChanged();
+  }
+  // The bots' cover points and plans follow the floor (one who has not seen the mark yet keeps its plan).
+  floorChanged() {
+    this.nav = navigation(this.obstacles, p => this.validPosition(p.x, p.y) && !this.doomed(p));
+    for (const a of this.actors) if (!a.ai.heed) this.rethink(a);
+  }
+  // a goes to the nearest free floor (of equally near ones the nearest to the zone; a player's inside the leash if there
+  // is any). bitten: it stood on the piece itself, not just at its edge.
+  tossOff(a, bitten) {
+    const mate = this.leashMate(a), turn = a.team ? Math.PI : 0;
+    const held = p => !mate || Math.abs(p.x - mate.x) <= COOP.leashX && Math.abs(p.y - mate.y) <= COOP.leashY;
+    const free = p => this.validPosition(p.x, p.y) && !this.actors.some(b => b !== a && b.alive && distance(b, p) < CONFIG.radius * 2);
+    let best = null, spare = null;
+    for (let s = 2; s <= 500 && !best; s += 4) for (let i = 0; i < 32; i++) {
+      const p = { x: a.x + Math.cos(turn + i * Math.PI / 16) * s, y: a.y + Math.sin(turn + i * Math.PI / 16) * s };
+      if (!free(p)) continue;
+      if (!held(p)) spare ||= p;
+      else if (!best || distance(p, ZONE) < distance(best, ZONE) - 1e-6) best = p;
+    }
+    best ||= spare || { x: ZONE.x, y: ZONE.y };
+    if (bitten) {
+      const damage = Math.min(CAKE_RULES.damage, a.hp - 1);
+      a.hp -= damage;
+      a.air = CAKE_RULES.air;
+      a.airFrom = { x: a.x, y: a.y };
+      this.cancelCharge(a);
+      this.effects.push({ kind: 'toss', owner: a.id, x: best.x, y: best.y, damage, life: .5 });
+    }
+    a.x = best.x; a.y = best.y;
+  }
   // Each pad drops an item when its time comes; the next one is due `every` seconds after that item is taken.
   dropItems() {
     for (const p of this.pads) {
@@ -1852,7 +2018,7 @@ export class Game {
     for (let i = 0; i < this.items.length;) {
       const it = this.items[i];
       let a = null, best = CONFIG.radius + ITEM_RULES.reach;
-      for (const b of live) {
+      for (const b of live) if (!b.air) {
         const d = distance(b, it);
         if (d < best || (d === best && !a)) { a = b; best = d; }
       }

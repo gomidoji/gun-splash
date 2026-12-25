@@ -166,8 +166,8 @@ test('the bots of both teams share out their duties among themselves, never to a
   assert.deepEqual(bots().map(ai => [ai.duty, Math.sign(ai.goal.y - ZONE.y)]), [['flank', -1], ['anchor', 0], ['flank', 1], ['anchor', 0]]);
 });
 
-// a plain stage, the grid stage with sand and items, a lab stage with its own rule
-for (const id of ['tutorial', 'special', 'rain']) test(`${id}: a full versus round ends and conserves water`, () => {
+// a plain stage, the grid stage with sand and items, two lab stages with their own rule
+for (const id of ['tutorial', 'special', 'rain', 'cake']) test(`${id}: a full versus round ends and conserves water`, () => {
   const g = new Game(31, id, 2, true);
   g.start();
   const drive = g.botControl.bind(g);   // both players steered by the bot controller, through the players' own input path

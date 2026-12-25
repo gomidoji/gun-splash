@@ -237,5 +237,7 @@
       win2: [RAISED_HAND[0] - 3 + RAISED_TIP[0], RAISED_HAND[1] - 11 + RAISED_TIP[1]],
     },
     drop: { lose1: [25, 21], lose2: [25, 22] },
+    // how far each pose's helmet is from bust_ready's (its middle: 14.5, 11.2)
+    head: Object.fromEntries(Object.entries(POSES).map(([k, o]) => [k, [o.hx || 0, o.hy || 0]])),
   };
 })();

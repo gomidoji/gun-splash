@@ -811,7 +811,7 @@
     return (greyMaps[st.id] = cv);
   }
   // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8; on the card,
-  // the rain stage's rain
+  // the rain stage's rain, and the cake being eaten
   function drawPreview(c, st, x, y, f, card) {
     const rain = card && st.look === 'rain';
     c.drawImage(GS.mapCanvas(st.id, MAP.s), x, y);
@@ -822,6 +822,14 @@
     GS.drawPumps(c, st.id, null, x, y, MAP.s, f);
     GS.drawZone(c, x, y, MAP.s, 'neutral', f);
     if (rain) cardRain(c, x, y, f, true);
+    if (card && st.cake) cardCake(c, st.cake, x, y, f);
+  }
+  // The cake stage's card: a step goes every second, as in a match every ten, then the cake is whole again (reduced
+  // motion: a still with the first step gone and the next one marked).
+  function cardCake(c, steps, x, y, f) {
+    const t = reduced() ? 100 : f % ((steps.length + 3) * 60), n = Math.min(steps.length, F(t / 60)), next = steps[n];
+    GS.cake.holes(c, steps.slice(0, n).flatMap(s => s.pieces), x, y, MAP.s);
+    if (next && t % 60 >= 30) GS.cake.marks(c, next.pieces, 1, 1, x, y, MAP.s, 0);
   }
   // The rain stage's card: the ground shaded (drops false), then streaks (drops true).
   const CARD_RAIN = { n: 26, shade: 'rgb(196,204,226)' };

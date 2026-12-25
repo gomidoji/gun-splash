@@ -7,6 +7,10 @@ import { conserved, floodFill } from './helpers.mjs';
 
 // the regular stages and the lab stages (?lab=<id>), held to the same rules
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
+// the water of the two small and the two big pools at the start, and their capacity: the rain stage's start nearly dry,
+// the cake's full
+const POOLS = { rain: [[30, 30, 50, 50], [100, 100, 500, 500]], cake: [[150, 150, 300, 300], [150, 150, 300, 300]] };
+const poolsOf = id => POOLS[id] ?? [[70, 70, 180, 180], [100, 100, 250, 250]];
 
 for (const stage of ALL_STAGES) {
   test(`${stage.id}: symmetric geometry and connected supply / objective routes`, () => {
@@ -30,15 +34,13 @@ for (const stage of ALL_STAGES) {
       assert.ok(queue.some(p => distance(p, target) < 15 && g.clearPath(p, target, CONFIG.radius + 2)),
         `unreachable ${target.id}`);
     }
-    // (the rain stage's pools start nearly dry)
-    assert.equal(g.initialTotalWater, stage.id === 'rain' ? 860 : 1200);
+    assert.equal(g.initialTotalWater, 6 * 50 + 4 * 100 + poolsOf(stage.id)[0].reduce((a, b) => a + b));
     assert.equal(g.actors.length, 6);
   });
   test(`${stage.id}: preserves all water, mirrored supplies and unobstructed pump flow`, () => {
     const g = new Game(20, stage.id);
     assert.equal(g.puddles.length, 4);
-    assert.deepEqual(g.puddles.map(p => p.water), stage.id === 'rain' ? [30, 30, 50, 50] : [70, 70, 180, 180]);
-    assert.deepEqual(g.puddles.map(p => p.capacity), stage.id === 'rain' ? [100, 100, 500, 500] : [100, 100, 250, 250]);
+    assert.deepEqual([g.puddles.map(p => p.water), g.puddles.map(p => p.capacity)], poolsOf(stage.id));
     assert.deepEqual(g.taps.map(t => t.water), [100, 100, 100, 100]);
     for (const [i, j] of [[0, 1], [2, 3]]) {
       assert.equal(g.puddles[i].x + g.puddles[j].x, 1200);
@@ -63,7 +65,7 @@ for (const stage of ALL_STAGES) {
       g.start();
       for (let i = 0; i < 5500 && g.state === 'playing'; i++) {
         g.update(1 / 60, {});
-        if (i % 60 === 0) for (const a of g.actors) {
+        if (i % 60 === 0) for (const a of g.actors) if (a.alive || !g.cake) {   // (one down goes with its piece of cake)
           assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y) && g.validPosition(a.x, a.y), `${stage.id} actor ${a.id}`);
         }
       }

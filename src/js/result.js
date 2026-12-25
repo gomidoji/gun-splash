@@ -368,6 +368,55 @@
     }
     c.drawImage(bowCv, 0, 0);
   }
+  // Christmas Eve (the cake stage): on a win the moon, and Santa's sleigh crossing it over the firs; snow either way.
+  const SLEIGH = ['..........rr..............', '........rrrrr.............', '.......wwrrrrr............', '.......wwwwwwww...........', '..ssss...fffff............',
+    '.ssssss..wfffw............', 'sshssss.rwwwwwr...........', 'shsssssrrrwwwrrrr.........', 'ssssssssrrrrrrrrrll.......', 'ggggggggggggggggggg....gg.',
+    '.ddddddddddddddddddg..ggg.', '.dddddddddddddddddddgggg..', '..dddddddddddddddddddg....', '...ddddddddddddddddd......', '....m......m......m.......',
+    '..mmmmmmmmmmmmmmmmmmmmmm..'];
+  const DEER = ['...........a..a..', '...........aa.aa.', '............aaa..', '............bbb..', '............bbbbn', '...........bbbb..', 'w.bbbbbbbbbbb....',
+    '.bbbbbbbbbbb.....', '.bbbbbbbbbbb.....'];
+  const LEGS = [['.bb.......bb.....', 'bb.........bb....'], ['...bb...bb.......', '....b...b........']];
+  const XCOL = { r: 'santa', d: 'santaDk', w: 'white', s: 'wood', h: 'woodHi', f: 'orangeHi', l: 'leaf', g: 'gold', m: 'silver', a: 'lever', b: 'woodHi', n: 'danger' };
+  const stamp = (c, rows, x, y) => GS.cake.stamp(c, rows, XCOL, x, y);
+  let eveCv = null;
+  function eve() {
+    if (eveCv) return eveCv;
+    eveCv = GS.makeCanvas(256, 224); const c = eveCv.getContext('2d'), rnd = lcg(1224);
+    GS.gradRows(c, 0, 143, ['night', 'sky1', 'sky2', 'sky3']);
+    for (let i = 0; i < 60; i++) GS.rect(c, F(rnd() * 256), F(rnd() * 118), 1, 1, i % 4 ? 'blueHi' : 'goldHi');
+    GS.circle(c, 231, 44, 22, 'sky3', { fill: true });   // (right of the win line)
+    GS.circle(c, 231, 44, 19, 'goldHi', { fill: true });
+    [[223, 38, 4], [237, 50, 5], [233, 34, 2], [225, 54, 2]].forEach(([x, y, r]) => GS.circle(c, x, y, r, 'cream', { fill: true }));
+    GS.gradRows(c, 144, 223, ['blueHi', 'gray', 'sky3', 'sky2']);
+    for (let x = -6; x < 262;) {                             // firs under the snow, along the horizon
+      const h = 12 + F(rnd() * 16), w = 5 + (h >> 2);
+      for (let j = 0; j < h; j++) {
+        const hw = Math.max(1, R(w * ((j % 7) / 14 + j / h * .7)));
+        GS.rect(c, x + w - hw, 146 - h + j, hw * 2, 1, 'treeShade');
+        if (j % 7 < 2) GS.rect(c, x + w - hw, 146 - h + j, hw + (j & 1), 1, 'blueHi');
+      }
+      x += w + 2 + F(rnd() * 9);
+    }
+    GS.rect(c, 0, 145, 256, 2, 'white');
+    for (let i = 0; i < 90; i++) GS.rect(c, F(rnd() * 254), 150 + F(rnd() * 72), 1 + (i & 1), 1, i % 3 ? 'blueHi' : 'white');
+    return eveCv;
+  }
+  function skyEve(L, t) {
+    L.bg1.drawImage(eve(), 0, 0);
+    const s = red() ? 262 : t % 480, x = R(-80 + s), y = R(108 - s * .25 + (red() ? 0 : Math.sin(s / 20) * 2)), leg = red() ? 0 : F(s / 10) & 1;
+    if (x > 260) return;
+    GS.line(L.bg1, x + 18, y + 8, x + 58, y + 6, 'gold');
+    stamp(L.bg1, SLEIGH, x, y);
+    [32, 52].forEach((dx, i) => { stamp(L.bg1, DEER, x + dx, y + 1 - i); stamp(L.bg1, LEGS[(leg + i) & 1], x + dx, y + 10 - i); });
+    for (let i = 0; i < 7; i++) if ((F(s / 10) + i) % 3) GS.rect(L.bg1, x - 5 - i * 7, y + 12 + i + (i & 1) * 3, 1 + (i < 3), 1, i & 1 ? 'goldHi' : 'gold');
+  }
+  function snow(c, t) {
+    const s = red() ? 0 : t;
+    for (let i = 0; i < 40; i++) {
+      const k = 1 + (i % 4 === 0), y = (i * 57 + s * (.3 + .1 * (i % 3))) % 232 - 4, x = ((i * 83 + Math.sin((s + i * 40) / 45) * 6) % 256 + 256) % 256;
+      GS.rect(c, F(x), F(y), k, k, 'white');
+    }
+  }
   function skyWin(L, t, D) {
     GS.gradRows(L.bg1, 0, 143, ['win1', 'win2']);
     if (D.stage === 'rain') rainbow(L.bg1);
@@ -417,10 +466,11 @@
   }
   const PODIUM = { blue: 16, orange: 132 };
   function drawScene(L, D, t) {
-    if (D.o === 'win') skyWin(L, t, D); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
+    const xmas = D.stage === 'cake';
+    if (D.o === 'win') (xmas ? skyEve : skyWin)(L, t, D); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
     ['blue', 'orange'].forEach(team => podium(L, PODIUM[team], 108, D.winner === team ? 160 : 168));
-    if (D.o === 'lose') rain(L.bg2, t);
-    GS.fx.wave = D.o !== 'lose' && !red() ? { y0: 145, y1: 223, amp: 1, period: 32, phase: F(t / 2) } : null;
+    if (xmas) snow(L.bg2, t); else if (D.o === 'lose') rain(L.bg2, t);
+    GS.fx.wave = D.o !== 'lose' && !xmas && !red() ? { y0: 145, y1: 223, amp: 1, period: 32, phase: F(t / 2) } : null;
   }
   // typewriter (2f per character), the full line stays centred on x128
   function typeText(c, str, y, k, opts) {
@@ -497,6 +547,7 @@
         else if (mode === 'tired') name = 'bust_tired';
         if (mode === 'win') waterColumn(c, x, y, name, flip, still ? 0 : t);
         GS.spr(c, name, x, y, { pal: team, flipX: flip });
+        if (D.stage === 'cake') GS.cake.bustHat(c, x, y, name, flip);
         if (mode === 'lose' && !still) drip(c, x, y, name, flip, k + i * 4);
       });
     });

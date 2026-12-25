@@ -109,6 +109,14 @@
       descRom: ['とちゅうから また 雨が ふる', '雨は タンクにも 水たまりにも', 'さいごは かみなりが おちる!'],
       ground: ['wetA', 'wetB'],
     },
+    // look 'cake': cake.js draws the map, the strawberries (its blocks), the eaten pieces and the fork; its ground is not
+    // drawn (as the mansion's)
+    cake: {
+      nameRom: ['たべられる', 'ケーキ'], levelRom: 'じっけん', look: 'cake',
+      descRom: ['10秒ごとに サンタが', 'ケーキを ひとくち ガブッ!', 'フォークの かげから にげろ!'],
+      ground: ['cake', 'cakeLo'],
+      poolNames: { 'home-blue': '北西', 'home-orange': '南東', north: '北', south: '南' },
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -183,7 +191,7 @@
   // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES / GS.LAB_STAGES from
   // the game.mjs namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty,
   // special, lab, tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase,
-  // capacity, initial, slow, well, dir, label }], wetZone, taps: [{ x, y, pool }], ground, look, doors }.
+  // capacity, initial, slow, well, dir, label }], wetZone, taps: [{ x, y, pool }], ground, look, cake, doors }.
   // Initial pool water and the spawn points are read from a fresh probe Game per stage (they live in
   // Game.reset, not in an export).
   GS.setGameData = function (rules) {
@@ -220,7 +228,7 @@
         cpu: (s.difficulty | 0) + 1, difficulty: s.difficulty, special: !lab && !!s.special, lab, tag, tagSet, short,
         desc: s.description, descRom: rom.descRom.slice(),
         obstacles: (s.obstacles || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
-        // sand (the special stage, the forest lab stage): drawn over the map by GS.drawBlocks, not into it (it breaks)
+        // sand (the special stage, the forest and cake lab stages): drawn over the map by GS.drawBlocks, not into it (it breaks)
         blocks: (s.blocks || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
         pools,
         // a spring or a rain-filled pool reaches into the zone (at full): play.js draws the zone's ring and fill over
@@ -230,6 +238,7 @@
         ground: rom.ground.slice(),
         // how the map is drawn (null: the plain ground and walls); sliding doors, drawn over it by GS.drawDoors
         look: rom.look || null,
+        cake: s.cake ? rules.cakeSteps() : null,   // its steps, for the card
         doors: (s.doors || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
       };
     };

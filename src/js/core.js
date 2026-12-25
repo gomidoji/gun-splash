@@ -50,6 +50,14 @@
     stone: '#9A9A8C', stoneHi: '#C8C8B8',
     // the rain: soaked ground, a pool's hollow, standing water
     wetA: '#3C5C58', wetB: '#728866', hollow: '#30504C', sheen: '#5A8486', sheenHi: '#A0C8C0',
+    // the cake (the cake lab stage): cream, icing and sponge; strawberries; the chocolate plate; the tablecloth; Santa's
+    // sleeve and hat; the fork
+    cake: '#F0E4D0', cakeHi: '#FFFAF0', cakeLo: '#DCC8AA', cakeDk: '#BCA07C', icing: '#FFFDF8',
+    sponge: '#ECBC5C', spongeHi: '#F8DC90', spongeDk: '#B87E38',
+    berry: '#E0283C', berryHi: '#FF8C98', berryDk: '#8E1430', berryInk: '#5A0C22', seed: '#FFE8A8',
+    choco: '#74442C', chocoHi: '#A46A44', chocoLo: '#5C3422', chocoDk: '#472418',
+    cloth: '#A41C34', clothHi: '#C23A4E', clothDk: '#7E1229',
+    santa: '#D42438', santaHi: '#F0586A', santaDk: '#8E1428', silver: '#D8E0E8', silverDk: '#8494A8',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -1031,7 +1039,7 @@
     const radar = scale <= 1 / 29;
     const big = scale >= 1 / 4;
     if (radar) {
-      c.fillStyle = PAL.night; c.fillRect(0, 0, w, h);
+      c.fillStyle = st.look === 'cake' ? PAL.barkDk : PAL.night; c.fillRect(0, 0, w, h);   // (a cake: its holes are the night)
       c.fillStyle = PAL.wallSide;
       for (const o of st.obstacles) {
         if (st.look === 'house') { const r = edgeRect(o, scale); c.fillRect(r.x, r.y, r.w, r.h); }   // as its doors are
@@ -1039,6 +1047,7 @@
       }
     } else if (st.look === 'house') drawHouse(c, st, scale, w, h);
     else if (st.look === 'gate') drawGate(c, st, scale, w, h);
+    else if (st.look === 'cake') GS.cake.map(c, st, scale, w, h);
     else {
       const ga = col(st.ground[0]), gb = col(st.ground[1]), forest = big && st.look === 'forest';
       c.fillStyle = ga; c.fillRect(0, 0, w, h);
@@ -1462,14 +1471,14 @@
     doorCache.set(key, cv); return cv;
   }
 
-  // Sand blocks (the special stage, the forest lab stage) over a map drawn at (ox, oy) with `scale`. blocks: [{ x, y,
+  // Sand blocks (the special stage, the forest and cake lab stages) over a map drawn at (ox, oy) with `scale`. blocks: [{ x, y,
   // w, h, hp?, hitFlash?, glow? }] in world units (GS.stage(id).blocks before the match, the Game's blocks during it:
   // those with hp <= 0 are gone, or stumps with opts.look 'forest'). From 1/4 up: a sand tile with grains, a light
   // top edge, a front face, cracks as hp drops (maxHp) and a blinking gold glint on a glowing block (one that shows
   // its item); smaller: a plain square (a glowing block with a gold dot from 1/12 up). A block that hides an item
   // looks like any other.
   // opts: { look: 'forest', now, regrow } draws them as trees (drawTrees): now (the match's seconds) and regrow (the
-  // stage's) show a sprout on a stump before it stands again.
+  // stage's) show a sprout on a stump before it stands again; look 'cake': as strawberries (cake.js).
   GS.drawBlocks = function (c, blocks, ox, oy, scale, frame, maxHp, opts) {
     if (!blocks || !blocks.length) return;
     frame = frame || 0; opts = opts || {};
@@ -1483,6 +1492,7 @@
       if (x + w + 2 >= 0 && y + h + 3 >= 0 && x - 1 < CW && y - 1 < CH) (down ? stumps : list).push({ o, x, y, w, h });
     }
     if (forest) { drawTrees(c, list, stumps, scale, frame, maxHp, opts); return; }
+    if (opts.look === 'cake') { GS.cake.berries(c, list, scale, frame, maxHp); return; }
     if (scale < 1 / 4) {
       c.fillStyle = PAL.sandTop;
       for (const { x, y, w, h } of list) c.fillRect(x, y, w, h);
@@ -1739,6 +1749,7 @@
     ox = R(ox); oy = R(oy); frame = frame || 0;
     const live = liveWater(stageId);
     st.pools.forEach((p, i) => {
+      if (levels && levels[i] < 0) return;   // gone with its piece of cake
       const lv = levels && levels[i] != null ? GS.clamp(levels[i] | 0, 0, 5) : 5;
       const q = live && live[i];
       const px = q && q.id === p.id && lv > 0 && lv === GS.poolLevel(q.water, q.capacity) ? shorePx(p, q, lv, scale) : 0;
@@ -1756,6 +1767,7 @@
     ox = R(ox); oy = R(oy); frame = frame || 0;
     const Lo = GS.PUMP_LAYOUT;
     st.taps.forEach((tp, i) => {
+      if (pumps && pumps[i] && pumps[i].gone) return;
       const x = R(ox + tp.x * scale), y = R(oy + tp.y * scale);
       if (scale >= 1 / 4) {
         const pm = (pumps && pumps[i]) || { level: 4 };
@@ -1795,7 +1807,8 @@
     if (r >= 12) { GS.circle(c, cx, cy, r, cl, { dash: [4, 4] }); GS.circle(c, cx, cy, r - 1, cl, { dash: [4, 4] }); }
     else GS.circle(c, cx, cy, r, cl);
   };
-  // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink}], pumps:[{level, operating}], zone,
+  // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink, gone}], pumps:[{level, operating, gone}], zone,
+  //   cake (the eaten and the marked pieces: {holes, marks}),
   //   actors:[{x,y,col,self,alive,charging}] (a self blinks slowly, a charging one fast),
   //   views:[{x,y,h,col}] (each a 1/3-scale camera and the rows it shows)}
   GS.radar = function (c, x, y, snap, frame) {
@@ -1803,10 +1816,16 @@
     const st = GS.stage(snap.stage || 'tutorial'); if (!st) return;
     c.save(); c.beginPath(); c.rect(x, y, 40, 24); c.clip();
     c.drawImage(GS.mapCanvas(st.id, 1 / 30), x, y);
+    if (snap.cake) {
+      const fill = (list, cl) => { c.fillStyle = PAL[cl]; for (const h of list) c.fillRect(x + h.x / 30, y + h.y / 30, h.w / 30, h.h / 30); };
+      fill(snap.cake.holes, 'night');
+      if (snap.cake.marks) fill(snap.cake.marks, GS.blink(frame, 10, 10) ? 'danger' : 'dangerDk');
+    }
     GS.drawBlocks(c, snap.blocks || st.blocks, x, y, 1 / 30, frame, null, { look: st.look });   // sand or trees: as they stand now (live) or at the start
     GS.drawDoors(c, snap.doors || st.doors, x, y, 1 / 30);             // doors: likewise
     st.pools.forEach((p, i) => {
       const s = snap.pools ? snap.pools[i] : null, ratio = s && s.ratio != null ? s.ratio : 1;
+      if (s && s.gone) return;
       const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
       const ex = Math.sqrt((p.rx * ca) ** 2 + (p.ry * sa) ** 2) / 30, ey = Math.sqrt((p.rx * sa) ** 2 + (p.ry * ca) ** 2) / 30;
       const px = x + R(p.x / 30), py = y + R(p.y / 30);
@@ -1819,6 +1838,7 @@
     c.fillRect(zx + 1, zy, 3, 1); c.fillRect(zx + 1, zy + 4, 3, 1); c.fillRect(zx, zy + 1, 1, 3); c.fillRect(zx + 4, zy + 1, 1, 3);
     st.taps.forEach((tp, i) => {
       const pm = snap.pumps ? snap.pumps[i] || {} : { level: 4 };
+      if (pm.gone) return;
       if (pm.operating && !GS.blink(frame, 10, 10)) return;
       c.fillStyle = (pm.level == null ? 4 : pm.level) > 0 ? PAL.lever : PAL.footOff;
       c.fillRect(x + R(tp.x / 30) - 1, y + R(tp.y / 30) - 1, 2, 2);
@@ -2088,6 +2108,14 @@
     // the downpour beginning: thunder far off, no crack
     rumble: [{ w: 'tri', f: 52, f1: 34, d: 48, g: 0.9 }, { w: 'noise', d: 18, lp: 520, g: 0.7 }, { w: 'noise', d: 22, lp: 360, at: 16, g: 0.55 },
       { w: 'noise', d: 26, lp: 220, at: 34, g: 0.4 }],
+    // the cake lab stage: a sleigh bell for each second a piece is marked; the fork coming; its bite; a body tossed up; a
+    // strawberry burst
+    sleigh: [{ w: 'tri', f: 2637, d: 3, g: 0.5 }, { w: 'tri', f: 3520, d: 5, g: 0.3 }, { w: 'tri', f: 2637, d: 3, at: 7, g: 0.4 }, { w: 'tri', f: 3520, d: 10, at: 7, g: 0.25 }],
+    fork: [{ w: 'noise', d: 13, lp: 3200, g: 0.45 }, { w: 'tri', f: 1400, f1: 300, d: 13, g: 0.5 }],
+    chomp: [{ w: 'noise', d: 4, lp: 5000, g: 1 }, { w: 'tri', f: 190, f1: 55, d: 14, g: 1.4 }, { w: 'noise', d: 7, lp: 1300, at: 7, g: 0.9 },
+      { w: 'noise', d: 7, lp: 1000, at: 17, g: 0.6 }],
+    toss: [{ w: 'sq', f: 300, f1: 1300, d: 12, g: 0.7 }, { w: 'sq', f: 1300, f1: 500, d: 14, at: 12, g: 0.5 }],
+    berry: [{ w: 'noise', d: 5, lp: 2200, g: 0.7 }, { w: 'tri', f: 420, f1: 140, d: 8, g: 0.8 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

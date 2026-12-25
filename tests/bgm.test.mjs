@@ -13,6 +13,7 @@ function load() {
   return GS.bgm;
 }
 const bgm = load();
+const ALL = [...bgm.tracks(), bgm.track('xmas')];   // with the cake stage's own, which the sound test leaves out
 const TPQ = bgm.TPQ;
 // values made in the sandbox have the sandbox's Array.prototype, which deepStrictEqual tells apart: copy them out
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -64,7 +65,7 @@ test('the four tracks of the sound test: BGM 01-04 in order, ROM-printable names
 });
 
 test('every track: no MML errors, equal channel lengths and loop points, whole bars, 8 channels at most', () => {
-  for (const t of bgm.tracks()) {
+  for (const t of ALL) {
     const r = bgm.lint(t);
     assert.deepEqual(plain(r.errors), [], t.id);
     assert.ok(Number.isInteger(r.bars) && r.bars >= 8, t.id + ' bars ' + r.bars);
@@ -73,7 +74,7 @@ test('every track: no MML errors, equal channel lengths and loop points, whole b
 });
 
 test('every track: notes inside the instruments\' ranges, 8 voices at most, a loop of 20-70 s', () => {
-  for (const t of bgm.tracks()) {
+  for (const t of ALL) {
     const r = bgm.lint(t);
     assert.deepEqual(plain(r.warnings), [], t.id);
     assert.ok(r.voices <= 8, t.id + ' voices ' + r.voices);

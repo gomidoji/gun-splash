@@ -53,10 +53,10 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
-  // the rooms stage: the only one with sliding doors; it, the forest, the gate, the spring and the rain have a look of
-  // their own (core.js)
+  // the rooms stage: the only one with sliding doors; it, the forest, the gate, the spring, the rain and the cake have a
+  // look of their own (core.js)
   const ownLook = [...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.doors.length || s.look !== null);
-  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate'], ['spring', 'spring'], ['rain', 'rain']]);
+  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate'], ['spring', 'spring'], ['rain', 'rain'], ['cake', 'cake']]);
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'spring').pools.map(p => p.well), [0, 0, 4, 4], 'data.js keeps the springs');
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'rooms').doors.map(d => ({ ...d })), stageById('rooms').doors);
   const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8');
@@ -142,13 +142,13 @@ test('rain: only the rain stage has rain: overcast, then a drizzle, then a downp
 // (no lightning in the water tests: it would strike the bodies standing still)
 const noLightning = g => { g.lightning = () => {}; return g; };
 
-test('rain: the pools start nearly dry (their own `start`), for the rain to fill them; no other stage\'s do', () => {
+test('rain: the pools start nearly dry, for the rain to fill them; no other stage\'s do', () => {
   const g = new Game(1, 'rain');
   assert.deepEqual(g.puddles.map(p => [p.id, p.water, p.capacity]),
     [['home-blue', 30, 100], ['home-orange', 30, 100], ['north', 50, 500], ['south', 50, 500]]);
   assert.equal(g.initialTotalWater, g.actors.length * CONFIG.initialWater + 160 + g.taps.length * CONFIG.tapCapacity);
   conserved(g);
-  for (const s of [...STAGES, ...LAB_STAGES]) assert.equal(!!s.pools?.some(p => 'start' in p), s.id === 'rain', s.id);
+  for (const s of [...STAGES, ...LAB_STAGES]) assert.equal(new Game(1, s.id).puddles.some(p => p.water < p.capacity / 2), s.id === 'rain', s.id);
 });
 
 test('rain: each step fills every living tank and every pool at its rate, up to capacity, and the water adds up', () => {

@@ -663,9 +663,9 @@
   // =====================================================================
   GS.bgm = {
     TPQ, INST, HURRY,
-    tracks: () => TRACKS.slice(),
+    tracks: () => TRACKS.filter(t => !t.extra),   // the sound test's; an extra one plays on its stage only
     track: id => BY_ID[id] || null,
-    // js/bgm-tracks.js: GS.bgm.define({ id, no, name, bpm, beats?, echo?, ch: [{ inst, pan?, vol?, mml }] })
+    // js/bgm-tracks.js: GS.bgm.define({ id, no, extra?, name, bpm, beats?, echo?, ch: [{ inst, pan?, vol?, mml }] })
     // (opts.replace: swap a track of the same id, e.g. while writing one from the console)
     define(track, opts) {
       if (!track || !track.id) { console.warn('[GS] bgm.define: bad track'); return; }

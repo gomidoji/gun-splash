@@ -40,9 +40,9 @@
   const FIELD_STATES = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate', 'demo'];
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
-  // message priority: finale > own KO or struck > the sky > the lightning tip > capture change > low HP, a wave
+  // message priority: finale > own KO or struck > the sky, the cake > the lightning tip > capture change > low HP, a wave
   // coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, sky: 6.5, bolt: 6.4, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1, rain: 1 };
+  const MPRIO = { start: 9, finale: 8, self: 7, sky: 6.5, cake: 6.5, bolt: 6.4, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1, rain: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -541,10 +541,12 @@
     else if (sy - 20 < below) plate(c, text, sx - 8, Math.max(sy + 13, below + 2), set);
     else GS.text8(c, text, sx, sy - 20, { set, align: 'center', style: 'outline' });
   }
-  function drawActors(c, s, f, o) {
+  // hop: only the bodies the fork tossed, in the air (over everything); else all the others
+  function drawActors(c, s, f, o, hop = false) {
     const list = s.actors.slice().sort((a, b) => ((a.alive || a.ko >= 0 ? 1 : 0) - (b.alive || b.ko >= 0 ? 1 : 0)) || a.y - b.y);
     const [below] = freeRows(s, o);   // two players: where their tags stay clear of the message window and the top band
     for (const a of list) {
+      if ((a.hop != null) !== hop) continue;
       let [sx, sy] = scr(s, a.x, a.y);
       if (offView(sx, sy)) continue;
       let pose = a.alive ? a.pose : 'down', flash = a.flashT > 0, visible = true;
@@ -557,16 +559,25 @@
         else pose = 'down';
       }
       if (!visible) continue;
+      if (s.cake && pose === 'down' && inPiece(GS.cake.shown(s.cake, f), a)) continue;   // gone with its piece
       if (a.alive && a.moving && (F(f / 8) & 1)) sy -= 1;
       const standing = a.alive || pose !== 'down';
       const own = port === FIELD ? a.self : a.id === port.id;   // (versus: the other player shows as any enemy does)
       const hp = own ? (a.alive && a.hp <= 30 ? a.hp / 100 : null) : (a.hpBarT > 0 && a.alive ? a.hp / 100 : null);
       const tagged = s.two && a.self;                        // two players: a tag in place of the marker
+      if (hop) {                                             // it tumbles over its shadow
+        GS.ellipse(c, sx, sy + 7, 5, 2, 'ink', { fill: true });
+        sy -= R(Math.sin(a.hop * Math.PI) * 24);
+        c.save(); c.translate(sx, sy); if (!GS.state.reduced) c.rotate((F(a.hop * 8) % 4) * (a.faceLeft ? -1 : 1) * Math.PI / 2); c.translate(-sx, -sy);
+      }
       GS.actor(c, sx, sy, {
         team: a.team, pose, faceLeft: a.faceLeft, aimDir16: a.dir, tank: GS.tankLevel(a.water), gold: a.gold && standing,
-        flash, corners: a.alive && a.vulnerable, hpBar: hp, recoil: a.recoil > 0 ? a.recoil / 60 : 0,
-        self: own && a.alive && !o.noMarker, marker: !tagged, charge: a.charge, frame: F(f / 8), lockGold: a.gold, slow: a.alive && a.slow,
+        flash, corners: a.alive && a.vulnerable, hpBar: hop ? null : hp, recoil: a.recoil > 0 ? a.recoil / 60 : 0,
+        self: own && a.alive && !o.noMarker && !hop, marker: !tagged, charge: a.charge, frame: F(f / 8), lockGold: a.gold, slow: a.alive && a.slow,
       });
+      if (s.cake && standing) GS.cake.hat(c, sx, sy, a.faceLeft);
+      if (hop) c.restore();
+      if (s.cake && own && a.alive && !hop && onMark(s.cake, a) && GS.blink(f, 10, 10)) GS.text8(c, '!', sx + 10, sy - 14, { set: 'H4', style: 'outline' });
       if (a.flinch > 0 && a.alive) GS.circle(c, sx, sy, 10, 'orangeHi');   // flinch ring (live view only)
       // item effects (live): the raincoat's shine, the endless tank's dotted ring; both blink in their last 1.5 s
       if (a.alive && a.buffs) {
@@ -577,6 +588,11 @@
       else if (o.youTag && a.self) plate(c, 'YOU', sx - 12, sy + 11, 'H7');   // below the feet: the countdown window covers the head
     }
   }
+
+  // the cake: whether body a (map px) is on one of the pieces (world units); on a marked one
+  const inPiece = (pieces, a) => pieces.some(h => a.x > h.x * SC && a.x < (h.x + h.w) * SC && a.y > h.y * SC && a.y < (h.y + h.h) * SC);
+  const onMark = (k, a) => !!k.marks && inPiece(k.marks, a);
+  const blockLook = s => (s.cake ? { look: 'cake' } : s.trees);   // how s.blocks are drawn (GS.drawBlocks opts)
 
   // drop pads (a stage with pads, live only): a metal plate; for the last DROP_RULES.warn seconds before an item lands
   // on it, a gold ring that closes in on it (blinking, unless motion is reduced)
@@ -1084,9 +1100,10 @@
     const wet = s.rain && GS.wetGround(stage, SC, s.rain.wet);   // wet ground
     if (wet) L.bg1.drawImage(wet, ox, oy);
     if (s.rain) shadeGround(L.bg1, s.rain, o.endT);              // storm shadow
+    if (s.cake) { GS.cake.holes(L.bg1, GS.cake.shown(s.cake, f), ox, oy, SC); GS.cake.flames(L.bg1, st, ox, oy, SC, f); }
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);   // the zone's ring on the map (over pool water too: zoneOverWater)
     if (st.look === 'gate') GS.drawGateFlags(L.bg1, st, ox, oy, SC, s.zone, f);   // the banners on the gate posts
-    GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, s.trees);   // sand (live), over the zone's ring (the fort); a forest's trees
+    GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, blockLook(s));   // sand (live), over the zone's ring (the fort); trees, strawberries
     if (!s.real) GS.drawPumps(L.bg1, STAGE, s.pumps, ox, oy, SC, f);
     GS.drawDoors(L.bg1, s.doors, ox, oy, SC);          // sliding doors (live), under everyone
     if (s.waves) drawSea(L.bg2, ox, oy, f);
@@ -1097,6 +1114,7 @@
     GS.fx.wave = GS.state.reduced ? null : { y0: FY0, y1: FY1, amp: 1, period: 32, phase: F(f / 2) };
     const c = L.obj;
     if (s.waves) drawWaves(c, s, ox, oy, f);   // a wave (under the pump art at the wall's ends)
+    if (s.cake && s.cake.marks) GS.cake.marks(c, s.cake.marks, s.cake.left, GS.app.rules.CAKE_RULES.warn, ox, oy, SC, f);
     // live: the pump art sits one stand-offset beside its tap and may reach a shoreline, so it goes on obj
     // (above the water, under every part and actor)
     if (s.real) drawPumpsAtTap(c, stage, s.pumps, ox, oy, f);
@@ -1108,6 +1126,7 @@
     drawActors(c, s, f, o);
     drawShots(c, s, f);
     if (s.rain) drawBolts(c, s, f);             // over everyone
+    if (s.cake) { GS.cake.forks(c, s.cake, ox, oy, SC, f); drawActors(c, s, f, o, true); }
     if (o.aim) o.aim.forEach((mode, p) => { if (port === FIELD || port.p === p) drawAim(c, s, f, mode, p); });   // (versus: each in their own view)
     drawEdges(c, s, f);
     if (s.waves) drawTideMarks(c, s, f, oy, o);
@@ -1349,11 +1368,11 @@
   function radarSnap(s) {
     const f = Math.max(0, s.f);
     return {
-      stage: s.stage || STAGE, zone: s.zone, blocks: s.blocks, doors: s.doors,   // blocks, doors: live only (else the stage's own)
+      stage: s.stage || STAGE, zone: s.zone, blocks: s.blocks, doors: s.doors, cake: s.cake,   // blocks, doors, cake: live only (else the stage's own)
       views: (s.views || [{ ...FIELD, cam: s.cam }]).map(vw => ({ x: vw.cam.x, y: vw.cam.y, h: vw.y1 - vw.y0 + 1, col: s.views ? PL_COL[vw.p] : 'gray' })),
       // ratio: the real water (live); the mock's script empties a pool by its level, so level 0 reads dry
-      pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
-      pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating })),
+      pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, gone: p.level < 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
+      pumps: s.pumps.map(p => ({ level: p.level, operating: p.operating, gone: p.gone })),
       // (an enemy's charge shows: in versus everyone is one of the two's enemy)
       actors: s.actors.map(a => ({ x: a.x / SC, y: a.y / SC, col: s.two && a.self ? PL_COL[a.player] : a.team, self: a.self, alive: a.alive, charging: a.charge > 0 && (!!s.views || a.team === 'orange') })),
     };
@@ -1459,11 +1478,13 @@
     ring(c, mx - 1, my - 1, 122, 74, 'frameHi');
     c.save(); c.beginPath(); c.rect(mx, my, 120, 72); c.clip();
     c.drawImage(GS.mapCanvas(stage, 0.1), mx, my);
-    GS.drawBlocks(c, s.blocks, mx, my, 0.1, f, s.sandHp, s.trees);
+    GS.drawBlocks(c, s.blocks, mx, my, 0.1, f, s.sandHp, blockLook(s));
     GS.drawDoors(c, s.doors, mx, my, 0.1);
     GS.drawPuddles(c, stage, s.pools.map(p => p.level), mx, my, 0.1, f);
     GS.drawZone(c, mx, my, 0.1, s.zone, f);
     GS.drawPumps(c, stage, s.pumps, mx, my, 0.1, f);
+    if (s.cake) GS.cake.holes(c, s.cake.holes, mx, my, 0.1);
+    if (s.cake && s.cake.marks) GS.cake.marks(c, s.cake.marks, 3, 3, mx, my, 0.1, t);
     s.actors.forEach(a => {
       if (!a.alive) return;
       const x = R(mx + a.x * 0.3), y = R(my + a.y * 0.3);
@@ -1703,6 +1724,9 @@
     rain: ['雨が ふると タンクに 水!', 'のこり30秒で どしゃぶり!'],
     sky: [['もうすぐ 雨が ふる!', '雨が ふってきた!'], ['もうすぐ どしゃぶり!', 'どしゃぶりと かみなりだ!']],
     bolt: { tip: 'しるしに かみなりが おちる!', hit: 'かみなりに うたれた!', ko: name => name + 'に かみなりが おちた' },
+    // the cake: its hint at the start; a piece marked, the second bite, the last piece left, a player tossed
+    cake: { tip: 'いちごを うつと アイテム!', warn: 'フォークの かげから にげろ!', bite: 'サンタが ひとくち ガブッ!',
+      last: 'さいごの ひときれ!', toss: 'フォークに とばされた!' },
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1744,6 +1768,7 @@
     const c = GS.makeCanvas(8, 8).getContext('2d');
     [SC, 0.1, 1 / 30].forEach(k => GS.mapCanvas(id, k));
     for (let lv = 0; lv <= 5; lv++) [SC, 0.1].forEach(k => GS.drawPuddles(c, id, [lv, lv, lv, lv], 0, 0, k, 0));
+    if (GS.stage(id).look === 'cake') GS.cake.prewarm();
     if (GS.stage(id).look === 'rain') for (let k = 1; k <= GS.WET_LEVELS; k++) GS.wetGround(id, SC, k);
   }
 
@@ -1765,7 +1790,7 @@
       glint: { normal: 0, splash: 0, long: 0 }, lastWait: { normal: 0, splash: 0, long: 0 },
       hpShown: g.actors[0].hp, userAim: null, wedge: null, dryAt: g.puddles.map(() => -1), endE: null, stop: 0,
       fieldWater: 0, fieldTotal: Math.round(g.initialTotalWater - g.actors.length * C.initialWater),
-      // the Game's sand blocks and lying items (empty but on a stage with sand: the special stage, the forest), and a
+      // the Game's blocks and lying items (empty but on the special stage, the forest and the cake), and a
       // block's full hp (its cracks, a tree's worn steps)
       blocks: g.blocks, items: g.items, sandHp: app.rules.SAND.hp,
       // a forest (look 'forest'): its blocks drawn as trees (GS.drawBlocks opts; now: the match's seconds); each
@@ -1785,6 +1810,10 @@
       tideSeen: -1, tideHeard: -1, tideLanded: -1,
       // a stage with rain (null without): the sky, the ground's wetness, and the lightning's marks and bolts
       rain: g.rain ? { step: 0, warning: false, time: 0, warned: 0, begun: 0, wet: 0, end: null, thunder: null, marks: [], bolts: [], seen: -1 } : null,
+      // the cake (null without; syncCake): the eaten pieces (holes) and the marked ones, the seconds left to their bite;
+      // the bites the fork is still at; the blocks standing a step ago. matchCake: the last second rung, and the steps
+      // last warned of, swung at and heard
+      cake: g.cake ? { eaten: g.cake.eaten, holes: g.holes.slice(), marks: null, left: null, bites: [], stood: [], sec: 0, warned: 0, swung: 0, heard: g.cake.eaten } : null,
       seenFx: new WeakSet(), seenEv: new WeakSet(), boost: new Map(), lastCombat: g.combatSequence,
       tips: {}, zoneSeen: 'neutral', zoneSince: 0, zoneSaid: 'neutral', poolW: g.puddles.map(p => p.water), dryArmed: g.puddles.map(() => true),
       prevRemain: g.remainingTime(), prevScores: g.scores.slice(), lastSec: 99, heartT: 0,
@@ -1824,10 +1853,12 @@
     v.x2 = g.zoneOwner == null ? null : TEAMS[g.zoneOwner];
     v.capturing = g.state === 'playing' ? v.x2 : null;
     v.finale = g.finaleEndsAt !== null;
-    g.puddles.forEach((p, i) => { const q = v.pools[i]; q.water = p.water; q.capacity = p.capacity; q.level = GS.poolLevel(p.water, p.capacity); });
+    if (v.cake) syncCake(v, g);
+    // (level -1: gone with its piece of cake)
+    g.puddles.forEach((p, i) => { const q = v.pools[i]; q.water = p.water; q.capacity = p.capacity; q.level = p.gone ? -1 : GS.poolLevel(p.water, p.capacity); });
     g.taps.forEach((t, i) => {
       const q = v.pumps[i], near = g.actors.filter(a => a.alive && rules.distance(a, t) <= C.tapRadius);
-      q.water = t.water; q.level = GS.pumpLevel(t.water);
+      q.water = t.water; q.level = GS.pumpLevel(t.water); q.gone = !!t.gone;
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
@@ -1862,6 +1893,9 @@
     g.actors.forEach((ga, i) => {
       const a = v.actors[i], pump = ga.alive && ga.tapId != null;
       a.alive = ga.alive; a.x = ga.x * SC; a.y = ga.y * SC; a.hp = ga.hp; a.water = ga.water; a.weapon = ga.weapon;
+      // 0..1 of its flight off the cake (the end of the match lands it: the view stands still from then on)
+      a.hop = ga.alive && ga.air > 0 && g.state !== 'ended' ? 1 - ga.air / rules.CAKE_RULES.air : null;
+      if (a.hop !== null) { const k = (1 - a.hop) * SC; a.x += (ga.airFrom.x - ga.x) * k; a.y += (ga.airFrom.y - ga.y) * k; }
       if (g.state !== 'ready') a.wsel = ga.weapon;          // (before GO: the one picked, see cycleWeapon)
       a.pose = pump ? 'pump' : 'field';
       a.ang = ga.charge > 0 ? ga.chargeAim : ga.aim;
@@ -1887,6 +1921,30 @@
     });
   }
 
+  // The cake: its holes, the marked pieces and the seconds to their bite (none once the match is over). A piece just
+  // eaten is kept as a picture with its strawberries, pool and pump, for the fork to carry off: v still holds the step before.
+  function syncCake(v, g) {
+    const k = v.cake, m = g.state === 'ended' ? null : g.cake.marks;
+    if (g.cake.eaten > k.eaten) {
+      const fresh = g.holes.slice(k.holes.length);
+      k.bites = k.bites.filter(b => v.f - b.f0 <= GS.cake.BITE);
+      k.bites.push({ f0: v.f, pieces: fresh.map(h => Object.assign({ art: pieceArt(v, g, h) }, h)) });
+      k.eaten = g.cake.eaten; k.holes = g.holes.slice();
+    }
+    k.marks = m && m.pieces;
+    k.left = m ? (g.state === 'ready' ? (CD_GO - v.f) / 60 : m.at - g.time) : null;
+    k.stood = g.blocks.map(b => b.hp > 0);
+  }
+  function pieceArt(v, g, h) {
+    const cv = GS.makeCanvas(R(h.w * SC), R(h.h * SC)), c = cv.getContext('2d'), ox = -R(h.x * SC), oy = -R(h.y * SC);
+    const on = (x, y) => x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h;
+    c.drawImage(GS.mapCanvas(v.stage, SC), ox, oy);
+    GS.drawBlocks(c, g.blocks.filter((b, i) => v.cake.stood[i] && on(b.x + b.w / 2, b.y + b.h / 2)).map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h })), ox, oy, SC, 0, null, blockLook(v));
+    GS.drawPuddles(c, v.stage, v.pools.map((p, i) => (on(g.puddles[i].x, g.puddles[i].y) ? p.level : -1)), ox, oy, SC, 0);
+    drawPumpsAtTap(c, v.stage, v.pumps.map((p, i) => ({ level: p.level, gone: !on(g.taps[i].x, g.taps[i].y) })), ox, oy, 0);
+    return cv;
+  }
+
   function tickView(v) {
     const f = v.f;
     v.actors.forEach(a => { if (a.flashT > 0) a.flashT--; if (a.hpBarT > 0) a.hpBarT--; });
@@ -1906,6 +1964,7 @@
     const kills = matchHits(v, g, fx);
     matchKOs(v, kills, demo);
     if (v.rain) matchLightning(v, g, demo);
+    if (v.cake) matchCake(v, g, demo);
     matchShots(v, g);
     matchPools(v, g, demo);
     matchEvents(v, g, demo);
@@ -1923,7 +1982,8 @@
       if (e.kind === 'splash') v.parts.push({ type: 'drip', x: e.x * SC, y: e.y * SC, t0: f, dur: 8 });
       else if (e.kind === 'beam') { v.beams.push({ x0: e.x * SC, y0: e.y * SC, x1: e.endX * SC, y1: e.endY * SC, t0: f, dur: 14 }); beamBoost[e.owner] = !!e.boosted; }
       else if (e.kind === 'hit') hitAt.set(e.x + ',' + e.y, e);
-      else if (e.kind === 'crumble') { if (v.trees) treeFall(v, e); else sandBurst(v, e); }
+      else if (e.kind === 'crumble') { if (v.trees) treeFall(v, e); else if (v.cake) berryBurst(v, e); else sandBurst(v, e); }
+      else if (e.kind === 'toss') tossed(v, e);
       else if (e.kind === 'regrow') treeGrow(v, e);
       else if (e.kind === 'glow') v.parts.push({ type: 'spark', x: e.x * SC, y: e.y * SC, t0: f, dur: 8 });   // a block lights up
       else if (e.kind === 'item') {
@@ -1983,6 +2043,48 @@
     v.parts.push({ type: 'spark', x, y, t0: f, dur: 8 });
     for (let i = 0; i < 4; i++) v.parts.push({ type: 'leaf', x: x + (i - 1.5) * 4, y: y - 4, vx: (i - 1.5) * .2, ph: i * 3, t0: f, dur: 20 });
     sfxNear(v, 'sprout', x, y, 16);
+  }
+  // a strawberry shot to pieces: juice, a few leaves and the item's sparkle
+  function berryBurst(v, e) {
+    const x = e.x * SC, y = e.y * SC, f = v.f;
+    for (let i = 0; i < 7; i++) {
+      const an = i * Math.PI * 2 / 7;
+      v.parts.push({ type: 'splash', x, y, vx: Math.cos(an) * .6, vy: Math.sin(an) * .45, t0: f, dur: 16, pal: 'danger' });
+    }
+    for (let i = 0; i < 4; i++) v.parts.push({ type: 'leaf', x: x + (i - 1.5) * 4, y: y - 6, vx: (i - 1.5) * .3, ph: i * 3, t0: f, dur: 24 });
+    if (e.item) v.parts.push({ type: 'spark', x, y, t0: f, dur: 8 });
+    sfxNear(v, 'berry', x, y, 48);
+  }
+  // the fork tossed a body off its piece: the damage, and a player's own line (versus: none)
+  function tossed(v, e) {
+    const a = v.actors[e.owner];
+    markHit(v, a, a.x, a.y);
+    sfxNear(v, 'toss', a.x, a.y, 48);
+    if (!a.self) return;
+    v.parts.push({ type: 'num', x: e.x * SC, y: e.y * SC - 10, t0: v.f, dur: 30, text: String(Math.round(e.damage)), gold: false });
+    if (v.views) v.views[a.player].hitAt = GS.state.frame;
+    else pushMsg(v, 'self', (v.coop ? N16(a.id) + ' ' : '') + TXT.cake.toss, 'danger');
+  }
+  // The cake: a line as a piece is marked (the first three times, then only with a player on it), a bell each second,
+  // the fork's swoosh, its bite.
+  function matchCake(v, g, demo) {
+    const k = v.cake, sec = k.marks ? Math.ceil(k.left - 1e-9) : 0;
+    if (sec !== k.sec) { k.sec = sec; if (sec > 0) v.ev.push({ sfx: 'sleigh' }); }
+    if (k.marks && k.warned !== k.eaten) {
+      k.warned = k.eaten;
+      if (!demo && (k.eaten <= 3 || v.pl.some(a => a.alive && onMark(k, a)))) pushMsg(v, 'cake', TXT.cake.warn, 'danger', { until: v.f + Math.ceil(k.left * 60) });
+    }
+    if (k.marks && k.left * 60 <= GS.cake.DOWN && k.swung !== k.eaten) { k.swung = k.eaten; v.ev.push({ sfx: 'fork' }); }
+    if (k.heard === k.eaten) return;
+    k.heard = k.eaten;
+    v.ev.push({ sfx: 'chomp' }, { shake: [3, 10] });
+    for (const h of k.bites[k.bites.length - 1].pieces) for (let i = 0; i < 10; i++) {   // crumbs
+      const an = i * Math.PI / 5;
+      v.parts.push({ type: 'sand', x: (h.x + h.w / 2) * SC + Math.cos(an) * 14, y: (h.y + h.h / 2) * SC + Math.sin(an) * 10, vx: Math.cos(an) * .7, vy: Math.sin(an) * .5 - .5, t0: v.f, dur: 26 });
+    }
+    if (demo) return;
+    if (k.eaten === g.cake.steps.length) pushMsg(v, 'cake', TXT.cake.last, 'std');
+    else if (k.eaten === 2) pushMsg(v, 'cake', TXT.cake.bite, 'std');
   }
   // sliding doors: each slides open or shut over a few frames, and is heard on the screen and a little beyond
   function matchDoors(v) {
@@ -2119,7 +2221,7 @@
     const f = v.f;
     g.puddles.forEach((p, i) => {
       if (p.water >= p.capacity * 0.2) v.dryArmed[i] = true;
-      if (v.poolW[i] > 0 && p.water <= 0 && v.dryArmed[i] && !p.well) {
+      if (v.poolW[i] > 0 && p.water <= 0 && v.dryArmed[i] && !p.well && !p.gone) {
         v.dryArmed[i] = false; v.dryAt[i] = f;
         if (!demo) pushMsg(v, 'dry', TXT.dry(poolDir(v.stage, i)), 'std', { sfx: 'dry' });
       }
@@ -2187,7 +2289,8 @@
         if (!v.tips.pump && living.some(you => you.g.tapId)) { v.tips.pump = 1; pushMsg(v, 'tip', TXT.hints[1], 'std'); }
         if (!v.tips.water && living.some(you => you.water < 15)) { v.tips.water = 1; pushMsg(v, 'tip', TXT.hints[2], 'std'); }
       }
-      if (v.blocks.length && !v.tips.sand && begun) {   // a stage with sand: its hints, once, after the start line
+      if (v.cake && !v.tips.cake && begun) { v.tips.cake = 1; pushMsg(v, 'tip', TXT.cake.tip, 'std'); }
+      if (v.blocks.length && !v.cake && !v.tips.sand && begun) {   // a stage with sand: its hints, once, after the start line
         v.tips.sand = 1;
         if (v.trees) { pushMsg(v, 'tip', TXT.forest[0], 'std'); if (v.trees.regrow) pushMsg(v, 'sand', TXT.forest[1], 'std'); }
         else pushMsg(v, 'tip', TXT.sand[0], 'std');
@@ -2341,6 +2444,7 @@
     return { x: c.x, y: c.y, aim, shoot: shooting };
   }
 
+  const battleTrack = () => (real.active && real.v && real.v.cake ? 'xmas' : 'battle');
   function stepReal(v, input) {
     const app = GS.app, g = app.game;
     v.f++; tickView(v);
@@ -2350,7 +2454,7 @@
       if (f === CD_GO) {
         g.start();
         v.pl.forEach(a => g.selectWeapon(a.g, a.wsel));   // picked during 3-2-1
-        if (GS.bgm) GS.bgm.scene('battle');     // BGM 03 hits with GO (the state is still countdown until CD_END)
+        if (GS.bgm) GS.bgm.scene(battleTrack());     // BGM 03 hits with GO (the state is still countdown until CD_END)
       }
       app.countdown = f < CD_GO ? Math.max(0, (CD_GO - Math.max(CD_COUNT, f)) / 60) : -1;
       syncView(v); msgStep(v);
@@ -2663,14 +2767,14 @@
       const v = real.active && real.v;
       return v && v.two ? { pc: v.vs ? LEGEND_VS[padsHeld()] : LEGEND_COOP, touch: LEGEND_PLAY.touch } : LEGEND_PLAY;
     },
-    // BGM (js/bgm.js): silent 3-2-1; BGM 03 from GO (stepReal asks at CD_GO; and in the demo) through play and
-    // spectate; held in pause and going on from there; cut at the decision (the jingle follows)
+    // BGM (js/bgm.js): silent 3-2-1; BGM 03 (on the cake its own track) from GO (stepReal asks at CD_GO; and in the
+    // demo) through play and spectate; held in pause and going on from there; cut at the decision (the jingle follows)
     bgm(st) {
       if (st === 'pause') return 'pause';
       // a countdown resumed from pause after GO keeps the music (a fresh one starts with real.v.f = 0: silent)
-      if (st === 'countdown') return real.active && real.v && real.v.f >= CD_GO ? 'battle' : null;
+      if (st === 'countdown') return real.active && real.v && real.v.f >= CD_GO ? battleTrack() : null;
       if (ENDS.indexOf(st) >= 0) return null;
-      return 'battle';
+      return battleTrack();
     },
     onPause(reason) {
       const st = GS.current.state;

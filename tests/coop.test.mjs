@@ -163,8 +163,8 @@ test('the team\'s one bot is the one that holds the objective while two players 
   }
 });
 
-// a plain stage, the grid stage with sand and items, a lab stage with its own rule
-for (const id of ['tutorial', 'special', 'rain']) {
+// a plain stage, the grid stage with sand and items, two lab stages with their own rule
+for (const id of ['tutorial', 'special', 'rain', 'cake']) {
   test(`${id}: a full two-player round ends, conserves water and keeps the players within the leash`, () => {
     const g = new Game(31, id, 2);
     g.start();

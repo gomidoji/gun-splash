@@ -1,6 +1,6 @@
 /*
- * Gun Splash (retro edition): the four BGM tracks (sound test BGM 01-04), MML for js/bgm.js (dialect: see its header).
- * Original music written for this game. Each channel is one sound-chip voice; every channel of a track has the same length
+ * Gun Splash (retro edition): the four BGM tracks (sound test BGM 01-04) and the cake lab stage's own, MML for js/bgm.js
+ * (dialect: see its header). The four are original music written for this game, the last arranges a public-domain song. Each channel is one sound-chip voice; every channel of a track has the same length
  * and the loop point L at the same tick (tests/bgm.test.mjs checks this, bar lines included).
  */
 (function () {
@@ -867,6 +867,505 @@
         h8 h8 h8 h8 h8 h8 h8 j8 |
         h8 h8 h8 h8 h8 h8 h8 h8 |
         h8 h8 h8 h8 h8 h8 r4 |
+      `},
+    ],
+  });
+
+  // ------------------------------------------------------------------ ジングルベル: the match on the cake lab stage (not in the sound test)
+  // "Jingle Bells" (after James Pierpont's song of 1857: public domain), arranged for this game. Key: G major.
+  // Form: intro 1-4 (the refrain's first line at double speed on the bells), L, refrain 5-20, verse 21-36 (bells),
+  // refrain 37-52, tail 53-56. Loop = 52 bars = 60 s.
+  D({
+    id: 'xmas', extra: true, name: 'ジングルベル', bpm: 208,
+    echo: { delay: 0.29, fb: 0.28, wet: 0.25 },
+    ch: [
+      { // main melody: the refrain twice, short answers to the bells between
+        inst: 'lead', pan: 0, vol: 1, mml: `
+        @lead l8 v12 q7
+        r1 |
+        r1 |
+        o6 d4 r8 d8 d4 r4 |
+        o5 d8 e8 f+8 g8 a8 b8 > c+8 d8 |
+        L
+        o5 b4 b4 b2 |
+        o5 b4 b4 b2 |
+        o5 b4 > d4 < g4. a8 |
+        o5 b2. r4 |
+        o6 c4 c4 c4. c8 |
+        o6 c4 < b4 b4 b8 b8 |
+        o5 b4 a4 a4 b4 |
+        o5 a2 > d2 |
+        o5 b4 b4 b2 |
+        o5 b4 b4 b2 |
+        o5 b4 > d4 < g4. a8 |
+        o5 b2. r4 |
+        o6 c4 c4 c4. c8 |
+        o6 c4 < b4 b4 b8 b8 |
+        o6 d4 d4 c4 < a4 |
+        o5 g2. r4 |
+        r1 |
+        r2 o6 g8 d8 < b8 g8 |
+        r1 |
+        r2 o6 g8 e8 c8 < g8 |
+        r1 |
+        r2 o6 f+8 d8 c8 < a8 |
+        r1 |
+        r2 o6 d8 < b8 g8 b8 |
+        r1 |
+        r2 o6 g8 d8 < b8 g8 |
+        r1 |
+        r2 o6 g8 e8 c8 e8 |
+        r1 |
+        r1 |
+        r1 |
+        o5 d8 e8 f+8 g8 a8 b8 > c+8 d8 |
+        o5 b4 b4 b2 |
+        o5 b4 b4 b2 |
+        o5 b4 > d4 < g4. a8 |
+        o5 b2. r4 |
+        o6 c4 c4 c4. c8 |
+        o6 c4 < b4 b4 b8 b8 |
+        o5 b4 a4 a4 b4 |
+        o5 a2 > d2 |
+        o5 b4 b4 b2 |
+        o5 b4 b4 b2 |
+        o5 b4 > d4 < g4. a8 |
+        o5 b2. r4 |
+        o6 c4 c4 c4. c8 |
+        o6 c4 < b4 b4 b8 b8 |
+        o6 d4 d4 c4 < a4 |
+        o5 g2. r4 |
+        o6 d4 r8 d8 d4 r4 |
+        o6 g4 r8 g8 g4 r4 |
+        o6 e8 e8 e8 c8 g8 g8 e8 c8 |
+        o5 d8 e8 f+8 g8 a8 b8 > c+8 d8 |
+      `},
+      { // the refrain's first line at double speed (intro, tail), the verse's melody, the second refrain an octave up
+        inst: 'bell', pan: 3, vol: 0.85, mml: `
+        @bell l8 v9 q8
+        o6 b8 b8 b4 b8 b8 b4 |
+        o6 b8 > d8 < g8. a16 b2 |
+        o6 b8 b8 b4 b8 b8 b4 |
+        o6 b8 > d8 < g8. a16 b2 |
+        L
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        o6 d4 b4 a4 g4 |
+        o6 d2. d8 d8 |
+        o6 d4 b4 a4 g4 |
+        o6 e1 |
+        o6 e4 > c4 < b4 a4 |
+        o6 f+1 |
+        o7 d4 d4 c4 < a4 |
+        o6 b1 |
+        o6 d4 b4 a4 g4 |
+        o6 d1 |
+        o6 d4 b4 a4 g4 |
+        o6 e2. e4 |
+        o6 e4 > c4 < b4 a4 |
+        o7 d4 d4 d4 d4 |
+        o7 e4 d4 c4 < a4 |
+        o6 g2 > d2 |
+        o6 b4 b4 b2 |
+        o6 b4 b4 b2 |
+        o6 b4 > d4 < g4. a8 |
+        o6 b2. r4 |
+        o7 c4 c4 c4. c8 |
+        o7 c4 < b4 b4 b8 b8 |
+        o6 b4 a4 a4 b4 |
+        o6 a2 > d2 |
+        o6 b4 b4 b2 |
+        o6 b4 b4 b2 |
+        o6 b4 > d4 < g4. a8 |
+        o6 b2. r4 |
+        o7 c4 c4 c4. c8 |
+        o7 c4 < b4 b4 b8 b8 |
+        o7 d4 d4 c4 < a4 |
+        o6 g2. r4 |
+        o6 b8 b8 b4 b8 b8 b4 |
+        o6 b8 > d8 < g8. a16 b2 |
+        r1 |
+        r1 |
+      `},
+      { // after-beats under the first refrain, held chords under the second
+        inst: 'brass', pan: -3, vol: 0.9, mml: `
+        @brass l8 v10 q6
+        o4 {gb>d}4 r4 r2 |
+        r1 |
+        o4 {gb>d}4 r8 {gb>d}8 {gb>d}4 r4 |
+        o4 {f+a>c}2 r2 |
+        L
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {g>ce}8 r8 r4 {g>ce}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {a>c+e}8 r8 r4 {a>c+e}8 r8 |
+        o4 r4 {f+a>c}8 r8 r4 {f+a>c}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {g>ce}8 r8 r4 {g>ce}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        o4 r4 {f+a>c}8 r8 r4 {f+a>c}8 r8 |
+        o4 r4 {gb>d}8 r8 r4 {gb>d}8 r8 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {g>ce}2 r8 {g>ce}8 {g>ce}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {a>c+e}2 r8 {a>c+e}8 {a>c+e}8 r8 |
+        o4 {f+a>c}2 r8 {f+a>c}8 {f+a>c}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {g>ce}2 r8 {g>ce}8 {g>ce}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {f+a>c}2 r8 {f+a>c}8 {f+a>c}8 r8 |
+        o4 {gb>d}2 r8 {gb>d}8 {gb>d}8 r8 |
+        o4 {gb>d}4 r8 {gb>d}8 {gb>d}4 r4 |
+        o4 {gb>d}4 r8 {gb>d}8 {gb>d}4 r4 |
+        o4 {g>ce}4 r8 {g>ce}8 {g>ce}4 r4 |
+        o4 {f+a>c}2 r2 |
+      `},
+      { // eighths under the first refrain and the verse
+        inst: 'marimba', pan: 4, vol: 0.85, mml: `
+        @marimba l8 v9 q8
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        L
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 a8 > c+8 e8 g8 e8 c+8 e8 c+8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        v7 o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+        o4 g8 b8 > d8 g8 d8 < b8 > d8 < b8 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        v9 o4 g8 > c8 e8 g8 e8 c8 e8 c8 |
+        o4 a8 > c8 d8 f+8 d8 c8 d8 < a8 |
+      `},
+      { // pads under the verse
+        inst: 'strings', pan: -5, vol: 0.8, mml: `
+        @strings l1 v8 q8
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        L
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        o3 {b>d}1 |
+        o3 {b>d}1 |
+        o3 {b>d}1 |
+        o3 {>ce}1 |
+        o3 {>ce}1 |
+        o3 {a>f+}1 |
+        o3 {a>f+}1 |
+        o3 {b>d}1 |
+        o3 {b>d}1 |
+        o3 {b>d}1 |
+        o3 {b>d}1 |
+        o3 {>ce}1 |
+        o3 {>ce}1 |
+        o3 {a>f+}1 |
+        o3 {a>f+}1 |
+        o3 {b>d}1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+        r1 |
+      `},
+      { // root and fifth, octaves in the second refrain
+        inst: 'bass', pan: 0, vol: 1.05, mml: `
+        @bass l8 v12 q6
+        o2 g4 r4 r2 |
+        r1 |
+        o2 g4 r8 g8 g4 r4 |
+        o2 d4 e4 f+4 a4 |
+        L
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o3 c4 < g4 > c4 < g4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 a4 > e4 < a4 > e4 |
+        o2 d4 a4 d4 a4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o3 c4 < g4 > c4 < g4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 d4 a4 d4 a4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o3 c4 < g4 > c4 < g4 |
+        o3 c4 < g4 > c4 < g4 |
+        o2 d4 a4 d4 a4 |
+        o2 d4 a4 d4 a4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g4 > d4 < g4 > d4 |
+        o3 c4 < g4 > c4 < g4 |
+        o3 c4 < g4 > c4 < g4 |
+        o2 d4 a4 d4 a4 |
+        o2 d4 a4 d4 a4 |
+        o2 g4 > d4 < g4 > d4 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 c8 > c8 < c8 > c8 < c8 > c8 < c8 > c8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 a8 > a8 < a8 > a8 < a8 > a8 < a8 > a8 |
+        o2 d8 > d8 < d8 > d8 < d8 > d8 < d8 > d8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 c8 > c8 < c8 > c8 < c8 > c8 < c8 > c8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 d8 > d8 < d8 > d8 < d8 > d8 < d8 > d8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 g8 > g8 < g8 > g8 < g8 > g8 < g8 > g8 |
+        o2 c8 > c8 < c8 > c8 < c8 > c8 < c8 > c8 |
+        o2 d8 > d8 < d8 > d8 < d8 > d8 < d8 > d8 |
+      `},
+      { // kit
+        inst: 'drums', pan: 0, vol: 0.95, mml: `
+        @drums l8 v12
+        b4 r4 r2 |
+        r1 |
+        b4 r8 b8 b4 r4 |
+        s8 s8 s8 s8 m8 m8 n8 n8 |
+        L
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 s8 s8 m8 n8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 s8 s8 m8 n8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 s8 r8 s8 s8 m8 n8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        b8 r8 z8 r8 b8 r8 z8 r8 |
+        s8 s8 s8 s8 m8 m8 n8 n8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 s8 s8 m8 n8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 s8 s8 m8 n8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        b8 r8 s8 r8 b8 b8 s8 r8 |
+        s8 s8 s8 s8 m8 m8 n8 n8 |
+      `},
+      { // sleigh bells: closed hats on every eighth
+        inst: 'drums', pan: -2, vol: 0.85, mml: `
+        @drums l8 v8
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        L
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        v11 y4 v8 h8 v5 h8 [v8 h8 v5 h8]2 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
+        [v8 h8 v5 h8]4 |
       `},
     ],
   });
