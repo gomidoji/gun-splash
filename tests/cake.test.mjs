@@ -291,6 +291,7 @@ test('cake, on screen: co-op and versus rounds start, bite and end; the pause ma
     GS.tick(200);
   }
   const { GS } = await loadPage('?lab=cake&power=1');
-  assert.equal(GS.LAB_STAGES.at(-1).cake.length, steps.length, 'the card has the steps');
+  assert.equal(GS.LAB_STAGES.find(s => s.id === 'cake').cake.length, steps.length, 'the card has the steps');
+  GS.go('title', 'lab');
   for (let i = 0; i < 10; i++) GS.tick(60);
 });

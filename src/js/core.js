@@ -58,6 +58,10 @@
     choco: '#74442C', chocoHi: '#A46A44', chocoLo: '#5C3422', chocoDk: '#472418',
     cloth: '#A41C34', clothHi: '#C23A4E', clothDk: '#7E1229',
     santa: '#D42438', santaHi: '#F0586A', santaDk: '#8E1428', silver: '#D8E0E8', silverDk: '#8494A8',
+    // the fukuwarai (the fukuwarai lab stage): the mats, the face, its hair, its lips; an eggplant
+    tatami: '#A8B074', tatamiLo: '#9CA468', tatamiDk: '#6C7444',
+    skin: '#FFF2E2', skinLo: '#F0D8C0', skinDk: '#D0A890', cheek: '#F8B4AC', cheekDk: '#F07878', hair: '#2A2438', hairHi: '#5C5078',
+    lip: '#D8303C', lipHi: '#F88088', lipDk: '#7C1428', nasu: '#5C2C84', nasuHi: '#A878D0',
     sand: '#B8B880', dry: '#485850', dry2: '#586858',
     pumpMetal: '#A8B0B8', pumpDk: '#586878', lever: '#F8D088', footOn: '#F8D860', footOff: '#485868',
     sky1: '#182850', sky2: '#303860', sky3: '#505078', sky4: '#907090', sky5: '#D89890', sun: '#F8C890',
@@ -1048,6 +1052,7 @@
     } else if (st.look === 'house') drawHouse(c, st, scale, w, h);
     else if (st.look === 'gate') drawGate(c, st, scale, w, h);
     else if (st.look === 'cake') GS.cake.map(c, st, scale, w, h);
+    else if (st.look === 'fukuwarai') GS.fuku.map(c, st, scale, w, h);
     else {
       const ga = col(st.ground[0]), gb = col(st.ground[1]), forest = big && st.look === 'forest';
       c.fillStyle = ga; c.fillRect(0, 0, w, h);
@@ -1808,7 +1813,7 @@
     else GS.circle(c, cx, cy, r, cl);
   };
   // 40x24 radar. snap = {stage, blocks, doors, pools:[{ratio, dryBlink, gone}], pumps:[{level, operating, gone}], zone,
-  //   cake (the eaten and the marked pieces: {holes, marks}),
+  //   cake (the eaten and the marked pieces: {holes, marks}), face (its parts),
   //   actors:[{x,y,col,self,alive,charging}] (a self blinks slowly, a charging one fast),
   //   views:[{x,y,h,col}] (each a 1/3-scale camera and the rows it shows)}
   GS.radar = function (c, x, y, snap, frame) {
@@ -1833,6 +1838,7 @@
       else { const k = Math.sqrt(ratio); GS.ellipse(c, px, py, Math.max(1, R(ex * k)), Math.max(0, R(ey * k)), ratio >= 0.5 ? 'water' : 'waterDk', { fill: true }); }
       if (s && s.dryBlink != null && s.dryBlink < 120 && GS.blink(s.dryBlink, 10, 10)) GS.ellipse(c, px, py, Math.max(1, R(ex)), Math.max(1, R(ey)), 'white');
     });
+    for (const p of snap.face || st.face || []) if (!p.flat) GS.rect(c, x + p.x / 30, y + p.y / 30, p.w / 30, p.h / 30, 'skinDk');   // a face's parts, over the pools as on the field
     const zc = snap.zone === 'contest' ? (GS.alt(frame, 20) ? 'blue' : 'orange') : ZONE_COLOR[snap.zone] || 'neutral';
     const zx = x + 18, zy = y + 10; c.fillStyle = col(zc);
     c.fillRect(zx + 1, zy, 3, 1); c.fillRect(zx + 1, zy + 4, 3, 1); c.fillRect(zx, zy + 1, 1, 3); c.fillRect(zx + 4, zy + 1, 1, 3);
@@ -2116,6 +2122,11 @@
       { w: 'noise', d: 7, lp: 1000, at: 17, g: 0.6 }],
     toss: [{ w: 'sq', f: 300, f1: 1300, d: 12, g: 0.7 }, { w: 'sq', f: 1300, f1: 500, d: 14, at: 12, g: 0.5 }],
     berry: [{ w: 'noise', d: 5, lp: 2200, g: 0.7 }, { w: 'tri', f: 420, f1: 140, d: 8, g: 0.8 }],
+    // the fukuwarai lab stage: the sheep, a breath drawn in, the sneeze, a part slid on by a shot
+    baa: [540, 500, 545, 495, 530].map((f, i) => ({ w: 'sq', f, f1: f - 60, d: i === 4 ? 6 : 4, at: i * 5, g: 0.55 - i * 0.05 })),
+    sniff: [{ w: 'noise', d: 18, lp: 2600, g: 0.5 }, { w: 'tri', f: 260, f1: 620, d: 18, g: 0.5 }],
+    sneeze: [{ w: 'noise', d: 5, lp: 6500, g: 1.3 }, { w: 'sq', f: 720, f1: 130, d: 16, g: 0.8 }, { w: 'noise', d: 26, lp: 1500, at: 4, g: 1.2 }, { w: 'tri', f: 150, f1: 50, d: 24, at: 4, g: 1.3 }],
+    slide: [{ w: 'noise', d: 4, lp: 1800, g: 0.3 }, { w: 'tri', f: 330, f1: 240, d: 4, g: 0.35 }],
   };
   GS.SFX_LIST = Object.keys(SFX);
   // Start / restart the context. 'suspended' (autoplay policy, a browser pause) and iOS 'interrupted' (another app,

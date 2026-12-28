@@ -40,9 +40,9 @@
   const FIELD_STATES = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate', 'demo'];
   const PAUSABLE = ['countdown', 'normal', 'contest', 'lowhp', 'finale', 'spectate'];
   const ENDS = ['end-final', 'end-set', 'end-timeup', 'end-draw'];
-  // message priority: finale > own KO or struck > the sky, the cake > the lightning tip > capture change > low HP, a wave
-  // coming > other KO > dry > 15 s left
-  const MPRIO = { start: 9, finale: 8, self: 7, sky: 6.5, cake: 6.5, bolt: 6.4, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1, rain: 1 };
+  // message priority: finale > own KO or struck > the sky, the cake, the sheep > the lightning tip > capture change > low
+  // HP, a wave coming > other KO > dry > 15 s left
+  const MPRIO = { start: 9, finale: 8, self: 7, sky: 6.5, cake: 6.5, face: 6.5, bolt: 6.4, capture: 6, lowhp: 5, tide: 5, item: 4, ko: 4, dry: 3, left15: 2, tip: 1, sand: 1, door: 1, long: 1, gate: 1, spring: 1, rain: 1, part: 1 };
   const DOOR_OPEN = 5, DOOR_SHUT = 8;                 // the frames a sliding door takes to open and to shut
   // items (the special stage): sprite palette per kind; an item effect shows while it lasts, blinking in its last 1.5 s
   const ITEM_PAL = { dash: 'danger', nozzle: 'gold', coat: 'self', endless: 'blue', bucket: 'blue', heal: 'neutral' };
@@ -541,7 +541,7 @@
     else if (sy - 20 < below) plate(c, text, sx - 8, Math.max(sy + 13, below + 2), set);
     else GS.text8(c, text, sx, sy - 20, { set, align: 'center', style: 'outline' });
   }
-  // hop: only the bodies the fork tossed, in the air (over everything); else all the others
+  // hop: only the bodies tossed (the fork, the sneeze), in the air (over everything); else all the others
   function drawActors(c, s, f, o, hop = false) {
     const list = s.actors.slice().sort((a, b) => ((a.alive || a.ko >= 0 ? 1 : 0) - (b.alive || b.ko >= 0 ? 1 : 0)) || a.y - b.y);
     const [below] = freeRows(s, o);   // two players: where their tags stay clear of the message window and the top band
@@ -576,6 +576,7 @@
         self: own && a.alive && !o.noMarker && !hop, marker: !tagged, charge: a.charge, frame: F(f / 8), lockGold: a.gold, slow: a.alive && a.slow,
       });
       if (s.cake && standing) GS.cake.hat(c, sx, sy, a.faceLeft);
+      if (s.face && standing) GS.fuku.cap(c, sx, sy, a.faceLeft);
       if (hop) c.restore();
       if (s.cake && own && a.alive && !hop && onMark(s.cake, a) && GS.blink(f, 10, 10)) GS.text8(c, '!', sx + 10, sy - 14, { set: 'H4', style: 'outline' });
       if (a.flinch > 0 && a.alive) GS.circle(c, sx, sy, 10, 'orangeHi');   // flinch ring (live view only)
@@ -1101,6 +1102,7 @@
     if (wet) L.bg1.drawImage(wet, ox, oy);
     if (s.rain) shadeGround(L.bg1, s.rain, o.endT);              // storm shadow
     if (s.cake) { GS.cake.holes(L.bg1, GS.cake.shown(s.cake, f), ox, oy, SC); GS.cake.flames(L.bg1, st, ox, oy, SC, f); }
+    if (s.face) GS.fuku.nose(L.bg1, s.face, ox, oy, SC);
     GS.drawZone(L.bg1, ox, oy, SC, s.zone, f);   // the zone's ring on the map (over pool water too: zoneOverWater)
     if (st.look === 'gate') GS.drawGateFlags(L.bg1, st, ox, oy, SC, s.zone, f);   // the banners on the gate posts
     GS.drawBlocks(L.bg1, s.blocks, ox, oy, SC, f, s.sandHp, blockLook(s));   // sand (live), over the zone's ring (the fort); trees, strawberries
@@ -1115,18 +1117,22 @@
     const c = L.obj;
     if (s.waves) drawWaves(c, s, ox, oy, f);   // a wave (under the pump art at the wall's ends)
     if (s.cake && s.cake.marks) GS.cake.marks(c, s.cake.marks, s.cake.left, GS.app.rules.CAKE_RULES.warn, ox, oy, SC, f);
+    if (s.face) GS.fuku.parts(c, s.face.parts, ox, oy, SC);
     // live: the pump art sits one stand-offset beside its tap and may reach a shoreline, so it goes on obj
     // (above the water, under every part and actor)
     if (s.real) drawPumpsAtTap(c, stage, s.pumps, ox, oy, f);
+    if (s.face) GS.fuku.sheep(c, s.face, ox, oy, SC);
     if (s.pads) drawPads(c, s, f);
     if (s.items) drawItems(c, s, f);
     if (s.rain) drawRain(c, s, f);              // under the splashes, actors and shots
     if (s.rain) drawBoltMarks(c, s, f);
+    if (s.face && o.endT === undefined) GS.fuku.words(c, s.face, ox, oy, SC, f, ...freeRows(s, o));
     drawParts(c, s, f);                         // ground splashes under the actors
     drawActors(c, s, f, o);
     drawShots(c, s, f);
     if (s.rain) drawBolts(c, s, f);             // over everyone
     if (s.cake) { GS.cake.forks(c, s.cake, ox, oy, SC, f); drawActors(c, s, f, o, true); }
+    if (s.face) { GS.fuku.breath(c, s.face, ox, oy, SC, f); drawActors(c, s, f, o, true); }
     if (o.aim) o.aim.forEach((mode, p) => { if (port === FIELD || port.p === p) drawAim(c, s, f, mode, p); });   // (versus: each in their own view)
     drawEdges(c, s, f);
     if (s.waves) drawTideMarks(c, s, f, oy, o);
@@ -1368,7 +1374,7 @@
   function radarSnap(s) {
     const f = Math.max(0, s.f);
     return {
-      stage: s.stage || STAGE, zone: s.zone, blocks: s.blocks, doors: s.doors, cake: s.cake,   // blocks, doors, cake: live only (else the stage's own)
+      stage: s.stage || STAGE, zone: s.zone, blocks: s.blocks, doors: s.doors, cake: s.cake, face: s.face && s.face.parts,   // blocks, doors, cake, face: live only (else the stage's own)
       views: (s.views || [{ ...FIELD, cam: s.cam }]).map(vw => ({ x: vw.cam.x, y: vw.cam.y, h: vw.y1 - vw.y0 + 1, col: s.views ? PL_COL[vw.p] : 'gray' })),
       // ratio: the real water (live); the mock's script empties a pool by its level, so level 0 reads dry
       pools: s.pools.map((p, i) => ({ ratio: s.real || p.level > 0 ? p.water / p.capacity : 0, gone: p.level < 0, dryBlink: s.dryAt[i] >= 0 ? f - s.dryAt[i] : undefined })),
@@ -1482,12 +1488,14 @@
     GS.drawDoors(c, s.doors, mx, my, 0.1);
     GS.drawPuddles(c, stage, s.pools.map(p => p.level), mx, my, 0.1, f);
     GS.drawZone(c, mx, my, 0.1, s.zone, f);
+    if (s.face) GS.fuku.parts(c, s.face.parts, mx, my, 0.1);
     GS.drawPumps(c, stage, s.pumps, mx, my, 0.1, f);
     if (s.cake) GS.cake.holes(c, s.cake.holes, mx, my, 0.1);
     if (s.cake && s.cake.marks) GS.cake.marks(c, s.cake.marks, 3, 3, mx, my, 0.1, t);
     s.actors.forEach(a => {
       if (!a.alive) return;
       const x = R(mx + a.x * 0.3), y = R(my + a.y * 0.3);
+      if (a.self && s.face) GS.circle(c, x, y, 4, 'ink');   // (the ring stands out from the skin)
       if (a.self) GS.circle(c, x, y, 3, s.two ? PL_COL[a.player] : 'white');
       GS.rect(c, x - 1, y - 1, 2, 2, a.team);
     });
@@ -1727,6 +1735,8 @@
     // the cake: its hint at the start; a piece marked, the second bite, the last piece left, a player tossed
     cake: { tip: 'いちごを うつと アイテム!', warn: 'フォークの かげから にげろ!', bite: 'サンタが ひとくち ガブッ!',
       last: 'さいごの ひときれ!', toss: 'フォークに とばされた!' },
+    // the fukuwarai: its two hints at the start, the sheep at the nose
+    part: ['まゆも くちも うつと すべる!', 'からだで おして たてに しろ!'], sniff: 'ひつじが はなを くすぐる!',
     items: { dash: 'ダッシュぐつ! はやい!', nozzle: 'ジャンボノズル! ×2', coat: 'レインコート! むてき!',
       endless: 'むげんタンク! うちほうだい', bucket: 'バケツ! 水が まんタン', heal: 'ばんそうこう! かいふく' },
     itemTag: { dash: 'DASH!', nozzle: '×2!', coat: 'GUARD!', endless: 'FREE!', bucket: 'FULL!', heal: 'HEAL!' },
@@ -1769,6 +1779,7 @@
     [SC, 0.1, 1 / 30].forEach(k => GS.mapCanvas(id, k));
     for (let lv = 0; lv <= 5; lv++) [SC, 0.1].forEach(k => GS.drawPuddles(c, id, [lv, lv, lv, lv], 0, 0, k, 0));
     if (GS.stage(id).look === 'cake') GS.cake.prewarm();
+    if (GS.stage(id).face) GS.fuku.prewarm(GS.stage(id).face, SC);
     if (GS.stage(id).look === 'rain') for (let k = 1; k <= GS.WET_LEVELS; k++) GS.wetGround(id, SC, k);
   }
 
@@ -1814,6 +1825,10 @@
       // the bites the fork is still at; the blocks standing a step ago. matchCake: the last second rung, and the steps
       // last warned of, swung at and heard
       cake: g.cake ? { eaten: g.cake.eaten, holes: g.holes.slice(), marks: null, left: null, bites: [], stood: [], sec: 0, warned: 0, swung: 0, heard: g.cake.eaten } : null,
+      // the fukuwarai (null without; syncFace): its parts, who shot last, the seconds to the sneeze (null: none coming), how
+      // far the next one reaches and the last one reached (world units), the frame of it, whether the nose runs since; the
+      // frames of the last sounds
+      face: g.face ? { parts: [], shooter: null, left: null, warn: app.rules.FACE_RULES.warn, r: 0, blown: 0, f0: -999, run: false, sneezed: g.face.sneezed, sec: 0, slideF: -99, tossF: -99 } : null,
       seenFx: new WeakSet(), seenEv: new WeakSet(), boost: new Map(), lastCombat: g.combatSequence,
       tips: {}, zoneSeen: 'neutral', zoneSince: 0, zoneSaid: 'neutral', poolW: g.puddles.map(p => p.water), dryArmed: g.puddles.map(() => true),
       prevRemain: g.remainingTime(), prevScores: g.scores.slice(), lastSec: 99, heartT: 0,
@@ -1854,6 +1869,7 @@
     v.capturing = g.state === 'playing' ? v.x2 : null;
     v.finale = g.finaleEndsAt !== null;
     if (v.cake) syncCake(v, g);
+    if (v.face) syncFace(v, g);
     // (level -1: gone with its piece of cake)
     g.puddles.forEach((p, i) => { const q = v.pools[i]; q.water = p.water; q.capacity = p.capacity; q.level = p.gone ? -1 : GS.poolLevel(p.water, p.capacity); });
     g.taps.forEach((t, i) => {
@@ -1862,8 +1878,8 @@
       q.operating = near.some(a => a.tapId === t.id); q.footOn = g.usableTap(t) && near.length > 0;
     });
     v.fieldWater = Math.max(0, Math.ceil(g.remainingWater() - 1e-7));
-    // a tide, a spring or the rain into the pools: the field total follows it, rounded up as the field water is
-    if (g.tide || v.springs || g.rain) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - (g.rain ? g.rain.inTanks : 0) - 1e-7);
+    // a tide, a spring, the rain or a sneeze into the pools: the field total follows it, rounded up as the field water is
+    if (g.tide || v.springs || g.rain || g.face) v.fieldTotal = Math.ceil(g.initialTotalWater - g.actors.length * C.initialWater - (g.rain ? g.rain.inTanks : 0) - 1e-7);
     if (v.rain) {
       const r = v.rain, S = rules.RAIN_RULES.steps, t = g.time;
       r.step = g.rain.step; r.warning = g.rain.warning; r.time = t;
@@ -1893,8 +1909,8 @@
     g.actors.forEach((ga, i) => {
       const a = v.actors[i], pump = ga.alive && ga.tapId != null;
       a.alive = ga.alive; a.x = ga.x * SC; a.y = ga.y * SC; a.hp = ga.hp; a.water = ga.water; a.weapon = ga.weapon;
-      // 0..1 of its flight off the cake (the end of the match lands it: the view stands still from then on)
-      a.hop = ga.alive && ga.air > 0 && g.state !== 'ended' ? 1 - ga.air / rules.CAKE_RULES.air : null;
+      // 0..1 of its flight off the cake or from the sneeze (the end of the match lands it: the view stands still from then on)
+      a.hop = ga.alive && ga.air > 0 && g.state !== 'ended' ? 1 - ga.air / (g.face ? rules.FACE_RULES : rules.CAKE_RULES).air : null;
       if (a.hop !== null) { const k = (1 - a.hop) * SC; a.x += (ga.airFrom.x - ga.x) * k; a.y += (ga.airFrom.y - ga.y) * k; }
       if (g.state !== 'ready') a.wsel = ga.weapon;          // (before GO: the one picked, see cycleWeapon)
       a.pose = pump ? 'pump' : 'field';
@@ -1921,6 +1937,38 @@
     });
   }
 
+  // how far sneeze n of the match (from 0) reaches
+  const sneezeReach = n => { const { blasts } = GS.app.rules.FACE_RULES; return blasts[Math.min(n, blasts.length - 1)][0]; };
+  // The fukuwarai: its parts (the eyes look at who shot last), the seconds to the sneeze and its reach.
+  function syncFace(v, g) {
+    const k = v.face, { at, parts, sneezed } = g.face, shot = g.bullets[g.bullets.length - 1];
+    if (shot) k.shooter = shot.owner;
+    const last = g.actors.find(a => a.alive && a.id === k.shooter), look = last ? [last.x, last.y] : null;
+    k.parts = parts.map(p => ({ ...p, flash: p.hitAt >= 0 && g.time - p.hitAt < .05, look }));
+    k.left = at !== null && g.state === 'playing' && at - g.time <= k.warn ? at - g.time : null;
+    k.r = sneezeReach(sneezed);
+    k.run = v.f - k.f0 < 40;                           // the nose runs into the pool under it
+  }
+  // The fukuwarai: the sheep's baa, a sniff each second of the breath, the sneeze, the parts slid.
+  function matchFace(v, g, demo) {
+    const k = v.face, f = v.f, sec = k.left === null ? 0 : Math.ceil(k.left - 1e-9);
+    if (sec !== k.sec) {
+      if (sec > k.sec && !demo && g.face.sneezed < 2) pushMsg(v, 'face', TXT.sniff, 'std', { until: f + 120 });
+      k.sec = sec;
+      if (sec > 0) v.ev.push({ sfx: sec === k.warn ? 'baa' : 'sniff' });
+    }
+    if (g.face.sneezed > k.sneezed) {
+      k.blown = sneezeReach(k.sneezed);
+      k.sneezed = g.face.sneezed; k.f0 = f;
+      v.ev.push({ sfx: 'sneeze' }, { shake: [3, 14] });
+      const x = GS.ZONE.x * SC, y = GS.ZONE.y * SC;
+      for (let i = 0; i < 20; i++) {
+        const an = i * Math.PI / 10, sp = .9 + GS.hash2(i, 5) * 1.1;
+        v.parts.push({ type: 'splash', x: x + Math.cos(an) * 12, y: y + Math.sin(an) * 12, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, t0: f, dur: 24 });
+      }
+    }
+    for (const p of g.face.parts) if (p.hitAt >= 0 && g.time - p.hitAt < 1e-9 && f - k.slideF >= 5 && sfxNear(v, 'slide', (p.x + p.w / 2) * SC, (p.y + p.h / 2) * SC, 16)) k.slideF = f;
+  }
   // The cake: its holes, the marked pieces and the seconds to their bite (none once the match is over). A piece just
   // eaten is kept as a picture with its strawberries, pool and pump, for the fork to carry off: v still holds the step before.
   function syncCake(v, g) {
@@ -1965,6 +2013,7 @@
     matchKOs(v, kills, demo);
     if (v.rain) matchLightning(v, g, demo);
     if (v.cake) matchCake(v, g, demo);
+    if (v.face) matchFace(v, g, demo);
     matchShots(v, g);
     matchPools(v, g, demo);
     matchEvents(v, g, demo);
@@ -1983,6 +2032,7 @@
       else if (e.kind === 'beam') { v.beams.push({ x0: e.x * SC, y0: e.y * SC, x1: e.endX * SC, y1: e.endY * SC, t0: f, dur: 14 }); beamBoost[e.owner] = !!e.boosted; }
       else if (e.kind === 'hit') hitAt.set(e.x + ',' + e.y, e);
       else if (e.kind === 'crumble') { if (v.trees) treeFall(v, e); else if (v.cake) berryBurst(v, e); else sandBurst(v, e); }
+      else if (e.kind === 'toss' && v.face) { if (v.face.tossF !== f && sfxNear(v, 'toss', e.x * SC, e.y * SC, 24)) v.face.tossF = f; }
       else if (e.kind === 'toss') tossed(v, e);
       else if (e.kind === 'regrow') treeGrow(v, e);
       else if (e.kind === 'glow') v.parts.push({ type: 'spark', x: e.x * SC, y: e.y * SC, t0: f, dur: 8 });   // a block lights up
@@ -2267,10 +2317,10 @@
   }
 
   // threshold lines: a team's capture reaching 25 s, 15 s left, YOU's HP steps, the tutorial hints and, after the start
-  // line, a stage's own (sand, drop pads, sliding doors, the checkpoint, springs and rain: once; the forest's long-barrel
-  // line once YOU holds it; the sky's changes; a tide: its rule once, then each wave as it comes and lands); then keep
-  // the values the next step compares with. Two players: YOU is either of them (an HP line says whose). Versus: only the
-  // lines for both, so no HP line, tutorial hint or long-barrel line.
+  // line, a stage's own (sand, drop pads, sliding doors, the checkpoint, springs, the fukuwarai, rain and the cake: once;
+  // the forest's long-barrel line once YOU holds it; the sky's changes; a tide: its rule once, then each wave as it comes
+  // and lands); then keep the values the next step compares with. Two players: YOU is either of them (an HP line says
+  // whose). Versus: only the lines for both, so no HP line, tutorial hint or long-barrel line.
   function matchThresholds(v, g, demo) {
     // living: the players whose own lines may come (none in versus); begun: the start line has come
     const rules = GS.app.rules, C = rules.CONFIG, living = v.vs ? [] : v.pl.filter(a => a.alive), begun = v.f > msgFrom(v);
@@ -2309,6 +2359,7 @@
       if (v.doors.length) stageHints('door');                      // sliding doors
       if (GS.stage(v.stage).look === 'gate') stageHints('gate');   // the checkpoint
       if (v.springs) stageHints('spring');                         // springs
+      if (v.face) stageHints('part');                              // the fukuwarai's parts
       if (v.rain) stageHints('rain');                              // rain
       const rain = g.rain, sky = v.rain;
       if (rain && begun) {
@@ -2444,7 +2495,7 @@
     return { x: c.x, y: c.y, aim, shoot: shooting };
   }
 
-  const battleTrack = () => (real.active && real.v && real.v.cake ? 'xmas' : 'battle');
+  const battleTrack = () => { const v = real.active && real.v; return v && v.cake ? 'xmas' : v && v.face ? 'newyear' : 'battle'; };
   function stepReal(v, input) {
     const app = GS.app, g = app.game;
     v.f++; tickView(v);
@@ -2614,6 +2665,7 @@
 
   function endAdvance(v) {                      // the decided field: effects run out, shots in flight land
     v.f++; tickView(v);
+    if (v.face) for (const p of v.face.parts) p.flash = false;
     v.bullets = v.bullets.filter(b => {
       b.x += b.vx; b.y += b.vy; b.rem -= Math.hypot(b.vx, b.vy);
       if (b.rem > 0) return true;
@@ -2767,7 +2819,7 @@
       const v = real.active && real.v;
       return v && v.two ? { pc: v.vs ? LEGEND_VS[padsHeld()] : LEGEND_COOP, touch: LEGEND_PLAY.touch } : LEGEND_PLAY;
     },
-    // BGM (js/bgm.js): silent 3-2-1; BGM 03 (on the cake its own track) from GO (stepReal asks at CD_GO; and in the
+    // BGM (js/bgm.js): silent 3-2-1; BGM 03 (on the cake and the fukuwarai their own) from GO (stepReal asks at CD_GO; and in the
     // demo) through play and spectate; held in pause and going on from there; cut at the decision (the jingle follows)
     bgm(st) {
       if (st === 'pause') return 'pause';

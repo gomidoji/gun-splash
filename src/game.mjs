@@ -74,6 +74,28 @@ export const CAKE_RULES = Object.freeze({ size: 240, every: 10, warn: 3, damage:
 export const cakeSteps = () => CAKE_RULES.order.map((step, n) => ({ at: n * CAKE_RULES.every,
   pieces: step.flatMap(([c, r]) => [[c, r], [4 - c, 2 - r]])
     .map(([c, r]) => ({ x: c * CAKE_RULES.size, y: r * CAKE_RULES.size, w: CAKE_RULES.size, h: CAKE_RULES.size })) }));
+// The fukuwarai (a stage with face): loose parts of a face lie on it, each (centre x, y) with its 180° image, a pair of one
+// size. A part stops shots and sight as a shut door does. A shot slides it on by `push` px (it glides to a stop, `glide`)
+// and it shoves whoever is in its way; walking into one pushes it ahead, at `pace` of the walk, and it stays in front of
+// them (`grip` px/s sideways). One that cannot give way is walked over: it lies flat and stops nothing until everybody is
+// off it.
+// The nose (the zone) sneezes at `sneezes` s: for `warn` s before, it draws the parts in (up to `pull` px/s, to `near` px
+// from its middle, `swirl` rad off the straight way), then everybody within r flies for `air` s and lands `land` px from
+// it, unhurt, the parts fly `far` px, `fan` rad or more apart, and the big pools gain `drip` each. blasts: r, land and
+// far, one step a sneeze (the last one stays).
+export const FACE_RULES = Object.freeze({
+  parts: Object.freeze([
+    { kind: ['brow', 'brow'], x: 480, y: 215, w: 120, h: 40 },
+    { kind: ['eye', 'eye'], x: 300, y: 430, w: 96, h: 60 },
+    { kind: ['mouth', 'beard'], x: 440, y: 360, w: 100, h: 60 },
+  ].map(Object.freeze)),
+  push: Object.freeze({ normal: 14, splash: 12, long: 150, weak: 7 }), glide: 7, pace: .6, grip: 80,
+  sneezes: Object.freeze([14, 26, 36, 45, 54, 62, 70, 78, 86]), warn: 3, pull: 170, near: 52, swirl: .38, fan: .8, air: .5, drip: 60,
+  blasts: Object.freeze([[150, 180, 100], [150, 190, 110], [190, 220, 140], [220, 260, 160], [300, 320, 200]].map(Object.freeze)),
+});
+// Its parts at the start, each followed by its image; flat: walked on.
+export const faceParts = () => FACE_RULES.parts.flatMap(({ kind, x, y, w, h }, n) => [0, 1].map(k => ({ id: n * 2 + k, kind: kind[k],
+  x: (k ? CONFIG.width - x : x) - w / 2, y: (k ? CONFIG.height - y : y) - h / 2, w, h, vx: 0, vy: 0, flat: false, hitAt: -1 })));
 const weaponById = id => WEAPONS.find(w => w.id === id) || WEAPONS[0];
 export const selectedWeapon = a => weaponById(a.weapon);
 // The water a paid shot of weapon `id` (default: a's own) takes from a: nothing while the endless tank (item) lasts.
@@ -286,6 +308,12 @@ export const LAB_STAGES = [
     pools:placePools([[345,118,0],[855,602,Math.PI],[600,115,0],[600,605,Math.PI]], [1.7, 3.3])
       .map((p, i) => i < 2 ? {...p, capacity:150, start:150} : {...p, rx:98, ry:60, capacity:300, start:300}),
     taps:[[270,200],[930,520],[510,205],[690,515]]},
+  // A fukuwarai: the ground is a face, its nose the zone, its parts lie about on it (FACE_RULES).
+  {id:'fukuwarai', name:'くしゃみのふくわらい', level:'じっけん', difficulty:2, face:true,
+    description:'足もとは大きなおかめの顔。まゆや目やくちは、水でうつとすべり、体でも押せる動くかべ。はながムズムズしたら、はっくしょん！でみんなふっとぶ。',
+    obstacles:mirrored([{x:200,y:250,w:30,h:80},{x:200,y:390,w:30,h:80},{x:330,y:160,w:110,h:30},{x:330,y:530,w:110,h:30}]),
+    pools:placePools([[190,560,0],[1010,160,Math.PI],[600,250,0],[600,470,Math.PI]], [3.6, .9], true),
+    taps:[[340,590],[860,130],[600,140],[600,580]]},
 ];
 const ALL_STAGES = [...STAGES, ...LAB_STAGES];
 // A stage or lab stage by id (null for any other id).
@@ -374,6 +402,17 @@ const centerOf = o => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
 const onPiece = (p, pieces, edge = 0) => pieces.some(h => p.x > h.x - edge && p.x < h.x + h.w + edge && p.y > h.y - edge && p.y < h.y + h.h + edge);
 // how far point p is from rect r (0 inside it)
 const rectDistance = (p, r) => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
+// whether p is inside the leash of a player's mate (null: none)
+const inLeash = (p, mate) => !mate || Math.abs(p.x - mate.x) <= COOP.leashX && Math.abs(p.y - mate.y) <= COOP.leashY;
+// The angles turned apart until each two are about `gap` rad from each other (of two alike the first goes back).
+function fanOut(angles, gap) {
+  let out = angles;
+  for (let n = 0; n < 30; n++) out = out.map((a, i) => a + out.reduce((sum, b, j) => {
+    const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)), near = gap - Math.abs(d);
+    return i === j || near <= 0 ? sum : sum + near / 4 * (d > 0 || d === 0 && i < j ? -1 : 1);
+  }, 0));
+  return out;
+}
 // How far along (dx, dy) from p a shot gets before the arena edge (BULLET_MARGIN inside the frame): at most `fraction`.
 function edgeFraction(p, dx, dy, fraction) {
   for (const [start, delta, min, max] of [[p.x, dx, BULLET_MARGIN, CONFIG.width - BULLET_MARGIN],
@@ -500,9 +539,13 @@ export class Game {
     this.nav = navigation(this.obstacles);
     this.blockVersion = 0; this.items = []; this.nextItem = 0;
     // doors: the stage's sliding doors (DOOR_RULES). open: whether it is open; wait: seconds it stays open with nobody
-    // near. shut: those shut now, what the shot and sight tests go through (a new array whenever one opens or shuts).
+    // near.
     this.doors = (this.stage?.doors || []).map((d, id) => ({ id, x: d.x, y: d.y, w: d.w, h: d.h, open: false, wait: 0 }));
-    this.shut = [...this.doors];
+    // The face (null without): its parts, the sneezes so far and the time of the next (null: no more)
+    this.face = this.stage?.face ? { sneezed: 0, at: FACE_RULES.sneezes[0], parts: faceParts() } : null;
+    // what stops shots and sight now besides the obstacles (a new array at every change): the shut doors, or the parts of
+    // the face that do not lie flat
+    this.shut = [...(this.face ? this.face.parts : this.doors)];
     // dropAt: when the pad's next item lands, null while one lies there
     this.pads = (this.stage?.pads || []).map(([x, y], id) => ({ id, x, y, dropAt: DROP_RULES.first }));
     // ids: its two pools; wave: the last wave so far (-1: none yet; even: the first pool's); surging: that wave's pool
@@ -535,7 +578,8 @@ export class Game {
         flinch: 0, fireLock: 0, flinchGuard: 0, recoil: 0, recoilAim: 0, charge: 0, chargeAim: 0, tapId: null,
         ai: { refill: role === 1 && !human, goal: null, think: 0, waypoint: null, pathTime: 0, avoidSupplyUntil: 0, lastHp: CONFIG.health, mode: 'objective', duty: 'advance', aimTime: 0, aimTarget: null, aimAngle: 0, longEscape: null, phase: this.random() * Math.PI * 2 },
         buffs: { dash: 0, nozzle: 0, coat: 0, endless: 0 },   // seconds left of each item effect
-        air: 0, airFrom: null,   // tossed off the cake: seconds left in the air, and where it was
+        air: 0, airFrom: null,   // tossed off the cake or sneezed away: seconds left in the air, and where it was
+        pushing: false,          // pushes a part of the face
         stats: { shots: 0, weakShots: 0, hits: 0, kills: 0, refilled: 0, capture: 0 } };
     });
     // Items (a stage with items: true), new for every match: one or two blocks picked at random glow, and every other
@@ -700,7 +744,7 @@ export class Game {
   }
   // whether p lies on a marked piece (or as near as a body may not come to a hole)
   doomed(p) { return !!this.cake?.marks && onPiece(p, this.cake.marks.pieces, CAKE_RULES.edge); }
-  // what stops a shot now: the obstacles and the shut doors (for longRayEnd)
+  // what stops a shot now: the obstacles and the shut doors or the face's parts (for longRayEnd)
   shotStops() { return this.shut.length ? [...this.obstacles, ...this.shut] : this.obstacles; }
   validPosition(x, y) {
     return validPosition(x, y, CONFIG.radius, this.obstacles) && !(this.holes.length && onPiece({ x, y }, this.holes, CAKE_RULES.edge));
@@ -979,6 +1023,7 @@ export class Game {
     this.steer(ctx);
     this.aimAndChooseWeapon(ctx);
     this.shootSand(ctx);
+    if (this.face) this.shootPart(ctx);
     this.applyProfileLimits(ctx);
     if (this.cake?.marks) this.leavePiece(ctx);
     if (this.rain?.marks.length) this.dodgeLightning(ctx);
@@ -1354,6 +1399,21 @@ export class Game {
     ctx.shoot = true;
     ai.mode = 'dig';
   }
+  // An enemy near by, hidden only by a part of the face: a bot with water to spare shoots the part into it, and so does one
+  // that has pushed at a part for a while and got nowhere, down to its last shots.
+  shootPart(ctx) {
+    const { a, ai } = ctx;
+    if (!a.pushing || !ai.pushFrom || distance(a, ai.pushFrom) > 12) ai.pushFrom = { x: a.x, y: a.y, time: this.time };
+    const held = a.pushing && this.time - ai.pushFrom.time > 1.5;
+    if (ctx.shoot || a.charge > 0 || ai.refill || a.water < (held ? 5 : 35)) return;
+    const foe = this.actors.filter(b => b.alive && b.team !== a.team && distance(a, b) < 330 && clearPath(a, b, 0, this.obstacles) && !clearPath(a, b, 0, this.shut))
+      .sort((b, c) => distance(a, b) - distance(a, c))[0];
+    if (!foe) return;
+    a.weapon = 'normal';
+    ctx.aim = Math.atan2(foe.y - a.y, foe.x - a.x);
+    ctx.shoot = true;
+    ai.mode = 'push';
+  }
   // Difficulty profile: reaction delay, burst / rest firing rhythm and the tutorial's opening grace period.
   applyProfileLimits(ctx) {
     const { a, ai, profile } = ctx;
@@ -1515,6 +1575,7 @@ export class Game {
     const live = this.actors.filter(a => a.alive);
     this.separateBodies(live);
     if (this.doors.length) this.moveDoors(dt, live);   // once everyone has moved, before any shot is fired or flies on
+    if (this.face) this.moveFace(dt, live);
     // Resolve ownership after every actor moves, before any actor fires.
     this.updateZonePresence();
     this.fireWeapons(live);
@@ -1567,6 +1628,7 @@ export class Game {
       if (a.flinch > 1e-8) a.slowFactor = Math.min(a.slowFactor, CONFIG.flinchSpeed);
       if (a.recoil > 1e-8) a.slowFactor = Math.min(a.slowFactor, CONFIG.recoilSpeed);
       if (a.charge > 0) a.slowFactor = Math.min(a.slowFactor, CONFIG.longChargeSpeed);
+      if (a.pushing) a.slowFactor = Math.min(a.slowFactor, FACE_RULES.pace);
       const norm = Math.max(1, Math.hypot(control.x, control.y)), speed = CONFIG.speed * (dash ? ITEM_RULES.dashSpeed : 1);
       const old = { x: a.x, y: a.y };
       this.move(a, control.x / norm * speed * a.slowFactor * dt, control.y / norm * speed * a.slowFactor * dt);
@@ -1684,7 +1746,7 @@ export class Game {
       const end = { x: b.x + b.vx / speed * travel, y: b.y + b.vy / speed * travel };
       // wall: where the shot ends (block: that obstacle when it is sand). The long barrel's beam goes through sand and
       // wears down every block it crosses (sand, made only when there is some). A shut door is a wall to every shot.
-      let wall = 2, block = null, sand = null;
+      let wall = 2, block = null, sand = null, part = null;
       for (const o of this.obstacles) {
         const t = segmentRect(b, end, o, 2);
         if (t === null) continue;
@@ -1696,7 +1758,7 @@ export class Game {
       }
       for (const d of this.shut) {
         const t = segmentRect(b, end, d, 2);
-        if (t !== null && t < wall) { wall = t; block = null; }
+        if (t !== null && t < wall) { wall = t; block = null; part = this.face && d; }
       }
       if (instant) {
         wall = edgeFraction(b, end.x - b.x, end.y - b.y, wall);
@@ -1705,6 +1767,7 @@ export class Game {
           endX: b.x + (end.x - b.x) * fraction, endY: b.y + (end.y - b.y) * fraction, team: b.team, owner: b.owner,
           weapon: 'long', damage: b.damage, pierce: true, boosted: b.boosted, life: .24 });
         if (sand) for (const s of sand) if (s.t < fraction) this.damageBlock(s.o, b.damage);
+        if (wall < 1 && part && wall < edgeFraction(b, end.x - b.x, end.y - b.y, 1)) this.hitPart(part, b);
       }
       b.hitIds ||= [];
       const hits = this.actors.filter(a => a.alive && a.team !== b.team && !a.air && !b.hitIds.includes(a.id))
@@ -1723,6 +1786,7 @@ export class Game {
       if (wall <= 1) {
         this.hitBullet(b, null, b.x + (end.x - b.x) * wall, b.y + (end.y - b.y) * wall);
         if (block) this.damageBlock(block, b.damage);
+        if (part && !instant) this.hitPart(part, b);
         continue;
       }
       b.x = end.x;
@@ -1858,6 +1922,127 @@ export class Game {
     }
     if (changed) this.shut = this.doors.filter(d => !d.open);
   }
+  // A shot slides the part it hits on along its way.
+  hitPart(p, b) {
+    const speed = Math.hypot(b.vx, b.vy), v = FACE_RULES.push[b.weak ? 'weak' : b.weapon] * FACE_RULES.glide;
+    p.vx += b.vx / speed * v;
+    p.vy += b.vy / speed * v;
+    p.hitAt = this.time;
+  }
+  // The face, once everyone has moved: the nose draws the parts in or sneezes; those who walked into parts push them; the
+  // parts glide, shoving whoever is in their way (and through them the next part). Every step works on all parts, then on
+  // all bodies, so that no team's come first.
+  moveFace(dt, live) {
+    const k = this.face, F = FACE_RULES, deep = (a, p) => this.partOverlap(a, p)?.deep > .5;
+    if (k.at !== null && this.time >= k.at - 1e-9) this.sneeze(live);
+    const inhale = k.at !== null && k.at - this.time <= F.warn ? 1 - (k.at - this.time) / F.warn : 0, stop = Math.exp(-F.glide * dt);
+    const loose = k.parts.filter(p => !p.flat), cos = Math.cos(F.swirl), sin = Math.sin(F.swirl);
+    for (const p of loose) if (inhale > 0 && rectDistance(ZONE, p) > F.near) {
+      const c = centerOf(p), d = distance(c, ZONE), v = F.pull * inhale * F.glide * dt, x = (ZONE.x - c.x) / d, y = (ZONE.y - c.y) / d;
+      p.vx += (x * cos - y * sin) * v;
+      p.vy += (x * sin + y * cos) * v;
+    }
+    for (const a of live) a.pushing = loose.some(p => this.partOverlap(a, p));
+    this.pushParts(loose, live, F.grip * dt);
+    // the glide, in steps shorter than a body: a part stops at one that cannot give way
+    const steps = Math.ceil(Math.max(0, ...loose.map(p => Math.hypot(p.vx, p.vy))) * dt / 10);
+    for (let i = 0; i < steps; i++) {
+      const before = loose.map(p => ({ p, x: p.x, y: p.y, met: live.filter(a => !deep(a, p)) }));
+      for (const p of loose) this.shiftPart(p, p.vx * dt / steps, p.vy * dt / steps);
+      this.shoveBodies(live, a => before.filter(q => q.met.includes(a)).map(q => q.p));
+      for (const q of before) if (q.met.some(a => deep(a, q.p))) Object.assign(q.p, { x: q.x, y: q.y, vx: 0, vy: 0 });
+    }
+    if (steps) this.pushParts(loose, live);
+    for (const p of k.parts) {
+      p.flat = live.some(a => deep(a, p));
+      p.vx = p.flat ? 0 : p.vx * stop;
+      p.vy = p.flat ? 0 : p.vy * stop;
+    }
+    this.shut = k.parts.filter(p => !p.flat);
+  }
+  // Whether part p fits at (x, y): inside the arena edge, clear of the walls (parts may overlap each other, like paper).
+  partFits(p, x, y) {
+    return x >= WALK_MARGIN && y >= WALK_MARGIN && x + p.w <= CONFIG.width - WALK_MARGIN && y + p.h <= CONFIG.height - WALK_MARGIN
+      && !this.obstacles.some(o => x < o.x + o.w && x + p.w > o.x && y < o.y + o.h && y + p.h > o.y);
+  }
+  // Moves p by (dx, dy), an axis at a time in short steps; true when it got all the way.
+  shiftPart(p, dx, dy) {
+    let all = true;
+    for (const [key, d] of [['x', dx], ['y', dy]]) {
+      const n = Math.ceil(Math.abs(d) / 4);
+      for (let i = 0; i < n; i++) {
+        const v = p[key] + d / n;
+        if (!this.partFits(p, key === 'x' ? v : p.x, key === 'y' ? v : p.y)) { p['v' + key] = 0; all = false; break; }
+        p[key] = v;
+      }
+    }
+    return all;
+  }
+  // How body a overlaps part p: the shortest way for p out of a along an axis (null: they are clear of each other).
+  partOverlap(a, p) {
+    if (a.air || rectDistance(a, p) >= CONFIG.radius - 1e-6) return null;
+    const c = centerOf(p), dx = c.x - a.x, dy = c.y - a.y;
+    const ox = p.w / 2 + CONFIG.radius - Math.abs(dx), oy = p.h / 2 + CONFIG.radius - Math.abs(dy);
+    return ox < oy ? { x: dx < 0 ? -ox : ox, y: 0, deep: ox } : { x: 0, y: dy < 0 ? -oy : oy, deep: oy };
+  }
+  // Moves each body out of the parts partsOf(it) that overlap it by no more than its radius (else it stands on one).
+  shoveBodies(live, partsOf) {
+    const ways = live.map(a => partsOf(a).map(p => this.partOverlap(a, p)).filter(o => o && o.deep <= CONFIG.radius));
+    live.forEach((a, i) => {
+      const way = key => Math.max(0, ...ways[i].map(o => -o[key])) + Math.min(0, ...ways[i].map(o => -o[key]));
+      if (ways[i].length) this.move(a, way('x'), way('y'));
+    });
+  }
+  // The bodies push the parts they are in: two are stronger than one, and the weaker side is shoved back. A part at a wall
+  // stays, and they walk over it.
+  pushParts(parts, live, grip = 0) {
+    const held = parts.filter(p => this.pushPart(p, live, grip));
+    this.shoveBodies(live, () => held);
+  }
+  // The bodies in p push it out of their way, and it slides up to `grip` px to be in front of them; false when a wall
+  // stops it.
+  pushPart(p, live, grip) {
+    const pushers = () => live.map(a => ({ a, o: this.partOverlap(a, p) })).filter(({ o }) => o && o.deep <= CONFIG.radius);   // (deeper: they stand on it)
+    const side = (list, key, across) => {
+      const on = list.filter(({ o }) => o[across]);
+      return on.length ? clamp(on.reduce((n, { a }) => n + a[key], 0) / on.length - centerOf(p)[key], -grip, grip) : 0;
+    };
+    let ways = pushers();
+    if (!ways.length) return true;
+    if (grip) {
+      this.shiftPart(p, side(ways, 'x', 'y'), side(ways, 'y', 'x'));
+      ways = pushers();
+    }
+    const net = key => {
+      const [left, right] = [-1, 1].map(way => ways.map(({ o }) => o[key] * way).filter(v => v > 0));
+      if (!left.length || !right.length) return Math.max(0, ...right) - Math.max(0, ...left);
+      const sum = list => list.reduce((n, v) => n + v, 0);
+      return (sum(right) - sum(left)) / (left.length + right.length);   // (all of it would overshoot)
+    };
+    return this.shiftPart(p, net('x'), net('y'));
+  }
+  // The nose sneezes: everybody near it and the parts fly outward.
+  sneeze(live) {
+    const k = this.face, F = FACE_RULES, [r, land, far] = F.blasts[Math.min(k.sneezed, F.blasts.length - 1)];
+    k.at = F.sneezes[++k.sneezed] ?? null;
+    // (from the very middle: each team, and each part of a pair, to its own side)
+    const out = (p, right) => { const d = distance(p, ZONE); return d < 1 ? { x: right ? 1 : -1, y: 0 } : { x: (p.x - ZONE.x) / d, y: (p.y - ZONE.y) / d }; };
+    for (const a of live) {
+      if (distance(a, ZONE) >= r) continue;
+      const u = out(a, a.team), mate = this.leashMate(a);
+      const spot = way => ({ x: a.x + u.x * way, y: a.y + u.y * way }), free = p => this.validPosition(p.x, p.y) && inLeash(p, mate);
+      let way = land - distance(a, ZONE);
+      while (way > 0 && !free(spot(way))) way -= 5;
+      Object.assign(a, { airFrom: { x: a.x, y: a.y }, air: F.air, tapId: null, firing: false }, way > 0 && spot(way));
+      this.cancelCharge(a);
+      this.rethink(a);
+      this.effects.push({ kind: 'toss', owner: a.id, x: a.x, y: a.y, damage: 0, life: .5 });
+    }
+    const flung = k.parts.filter(p => rectDistance(ZONE, p) < r);
+    const ways = fanOut(flung.map(p => { const u = out(centerOf(p), p.id % 2); return Math.atan2(u.y, u.x); }), F.fan);
+    flung.forEach((p, i) => Object.assign(p, { vx: Math.cos(ways[i]) * far * F.glide, vy: Math.sin(ways[i]) * far * F.glide, flat: false }));
+    for (const id of ['north', 'south']) this.pourIn(this.puddles.find(p => p.id === id), F.drip);
+  }
   // The waves (TIDE_RULES): the pool a wave has just reached fills up while the wave surges; the other pool (and this
   // one, once the wave is over) ebbs into the sea. Water in from the sea or out to it changes the match's total.
   moveTide(dt) {
@@ -1980,13 +2165,12 @@ export class Game {
   // is any). bitten: it stood on the piece itself, not just at its edge.
   tossOff(a, bitten) {
     const mate = this.leashMate(a), turn = a.team ? Math.PI : 0;
-    const held = p => !mate || Math.abs(p.x - mate.x) <= COOP.leashX && Math.abs(p.y - mate.y) <= COOP.leashY;
     const free = p => this.validPosition(p.x, p.y) && !this.actors.some(b => b !== a && b.alive && distance(b, p) < CONFIG.radius * 2);
     let best = null, spare = null;
     for (let s = 2; s <= 500 && !best; s += 4) for (let i = 0; i < 32; i++) {
       const p = { x: a.x + Math.cos(turn + i * Math.PI / 16) * s, y: a.y + Math.sin(turn + i * Math.PI / 16) * s };
       if (!free(p)) continue;
-      if (!held(p)) spare ||= p;
+      if (!inLeash(p, mate)) spare ||= p;
       else if (!best || distance(p, ZONE) < distance(best, ZONE) - 1e-6) best = p;
     }
     best ||= spare || { x: ZONE.x, y: ZONE.y };

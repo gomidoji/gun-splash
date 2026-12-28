@@ -53,10 +53,10 @@ test('data.js converts the lab stages apart from GS.STAGES, with ROM text that f
     for (const line of [...st.nameRom, st.levelRom, ...st.descRom]) await fitsRom(line, st.id);
     assert.equal(st.descRom.length, 3);
   }
-  // the rooms stage: the only one with sliding doors; it, the forest, the gate, the spring, the rain and the cake have a
+  // the rooms stage: the only one with sliding doors; it, the forest, the gate, the spring, the rain, the cake and the fukuwarai have a
   // look of their own (core.js)
   const ownLook = [...GS.STAGES, ...GS.LAB_STAGES].filter(s => s.doors.length || s.look !== null);
-  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate'], ['spring', 'spring'], ['rain', 'rain'], ['cake', 'cake']]);
+  assert.deepEqual(ownLook.map(s => [s.id, s.look]), [['rooms', 'house'], ['forest', 'forest'], ['gate', 'gate'], ['spring', 'spring'], ['rain', 'rain'], ['cake', 'cake'], ['fukuwarai', 'fukuwarai']]);
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'spring').pools.map(p => p.well), [0, 0, 4, 4], 'data.js keeps the springs');
   assert.deepEqual(GS.LAB_STAGES.find(s => s.id === 'rooms').doors.map(d => ({ ...d })), stageById('rooms').doors);
   const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8');
@@ -190,7 +190,7 @@ test('rain: the pause screen\'s field total takes in the rain into the pools, no
   const play = readFileSync(new URL('../src/js/play.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   // the field's water and total as play.js syncView has them
   const water = /\n    v\.fieldWater = ([^\n]*);\n/.exec(play)[1];
-  const total = /\n    if \(g\.tide \|\| v\.springs \|\| g\.rain\) v\.fieldTotal = ([^\n]*);\n/.exec(play)[1];
+  const total = /\n    if \(g\.tide \|\| v\.springs \|\| g\.rain \|\| g\.face\) v\.fieldTotal = ([^\n]*);\n/.exec(play)[1];
   const field = (g, C, v) => [...vm.runInNewContext(`(g, C, v) => [${water}, ${total}]`)(g, C, v)];
   // nobody drinks or pumps: the field keeps all of its water
   const g = noLightning(quietGame(3, 'rain')), v = { springs: null };

@@ -3,6 +3,7 @@
  *   page 1 しょうはい      : heading, reason, capture-time tally, busts on the podium, one-line comment
  *   page 2 せいせきひょう  : 6-row table, max of each column in gold, team zone, YOU weak shots
  *   page 3 水の ゆくえ     : where the 1200 water went (largest-remainder rounding), title stamp, record, tip, menu
+ * After a match on the fukuwarai stage page 0 comes first (state *-1 too): the New Year's card with its face (fuku.js).
  * Data: GS.MOCK.result[win|lose|draw] (data.js). The comment, tip and title (称号) are computed from the
  * rules below and checked against the mock data's own values (console.warn on a mismatch).
  * Variant: GS.go('result', 'win-1', {from: 'end-final'}) uses the wipe-out win 'winWipe' (FINAL SPLASH!,
@@ -16,8 +17,8 @@
  * title stamp and the tip are the winner's, and the players' tally takes the record's place.
  *
  * Timing: every page has its own clock `et` (frames). The first input during a page's animation jumps
- * `et` to the page's final state, the next input turns the page (pageOut 8f + pageIn 8f). Page 1 turns by
- * itself at f330, page 2 at f110. Page 3 ends on the menu. R = もういちど on every page.
+ * `et` to the page's final state, the next input turns the page (pageOut 8f + pageIn 8f). Page 0 turns by
+ * itself at f480, page 1 at f330, page 2 at f110. Page 3 ends on the menu. R = もういちど on every page.
  * Reduced motion: each page reaches its final state in 40f through 3 steps (no count-up, falling letters,
  * shake, typewriter, palette cycling, pose loops, rain or waves).
  */
@@ -45,8 +46,9 @@
   // (P2.AUTO keeps "end -> page 3 menu with no input" at about 12.5 s)
   const P2 = { ROW: 8, STEP: 8, GOLD: 56, ZONE: 56, ZONE_END: 86, WEAK: 86, NEXT: 90, FINAL: 90, AUTO: 110 };
   const P3 = { BAR: 8, STEP: 16, PERFECT: 76, STAMP: 106, LAND: 110, TIP: 110 };
+  const P0 = { PART: 24, STEP: 10, WRITE: 92, SHEEP: 140, FINAL: 176, AUTO: 480 };   // the card: the face's parts, the greeting, the sheep
   // reduced motion: [frames, et] steps; after the last step et = max(t, final)
-  const STEPS = { 1: [[20, P1.REASON + 8], [40, P1.TALLY_END]], 2: [[20, P2.GOLD], [40, P2.ZONE_END]], 3: [[20, P3.PERFECT], [40, P3.LAND]] };
+  const STEPS = { 0: [[20, P0.WRITE - 1], [40, P0.SHEEP - 1]], 1: [[20, P1.REASON + 8], [40, P1.TALLY_END]], 2: [[20, P2.GOLD], [40, P2.ZONE_END]], 3: [[20, P3.PERFECT], [40, P3.LAND]] };
 
   // =====================================================================
   // data (GS.MOCK.result) and the result rules
@@ -181,6 +183,7 @@
     const you = by[0] || (selves.length > 1 ? pairOf(selves) : selves[0]) || players[0] || { ko: 0, refilled: 0, capture: 0, weak: 0, shot: 0, team: 'blue' };
     const D = { o, variant: variant || null, players, you, selves, youTeam: you.team || 'blue', versus: !!M.versus, by: by.map(p => p.name8) };
     D.stage = M.stage && M.stage.id ? M.stage.id : null;   // the stage played (live only)
+    D.face = M.face || null;                               // the fukuwarai's parts (live only)
     D.winner = o === 'draw' ? null : o === 'win' ? D.youTeam : other(D.youTeam);
     D.capture = Object.assign({ blue: 0, orange: 0 }, M.capture || {});
     D.captureRaw = M.captureRaw ? Object.assign({ blue: 0, orange: 0 }, M.captureRaw) : null;
@@ -273,6 +276,7 @@
       water: { shot: +w.used || 0, spilled: +w.discarded || 0, tank, left: +w.remaining || 0, total: R(+w.initial || 0) || 1200 },
       jingle: null,
       opened: snap.opened || null,   // the stage this win opened (GS.app stage progress)
+      face: snap.face || null,
       ...(versus && { versus, winner: TEAM_OF[winner] || null, tally: snap.tally }),
     };
   }
@@ -291,7 +295,7 @@
     }
   }
 
-  function finalOf(p, D) { return p === 1 ? P1.FINAL : p === 2 ? P2.FINAL : D.p3Final; }
+  function finalOf(p, D) { return p === 0 ? P0.FINAL : p === 1 ? P1.FINAL : p === 2 ? P2.FINAL : D.p3Final; }
   function etAt(p, t, skipAdd, D) {
     let e = t + (skipAdd || 0);
     if (red()) {
@@ -306,7 +310,11 @@
   // sound events per page
   function eventsFor(p, D) {
     const ev = [], add = (t, sfx, extra) => ev.push(Object.assign({ t, sfx }, extra || {}));
-    if (p === 1) {
+    if (p === 0) {
+      D.face.forEach((q, i) => add(P0.PART + i * P0.STEP + 2, 'stamp'));
+      for (let i = 0; i < 10; i++) add(P0.WRITE + i * 4, 'tally');
+      add(P0.SHEEP, 'baa');
+    } else if (p === 1) {
       if (D.jingle) add(0, D.jingle, { always: true });   // jingle together with the fade-in of page 1 (not live)
       const top = Math.max(F(D.capture.blue), F(D.capture.orange));
       for (let tt = P1.TALLY; tt < P1.TALLY_END; tt += 4) if (F((tt - P1.TALLY) / 2) <= top) add(tt, 'tally');
@@ -417,6 +425,48 @@
       GS.rect(c, F(x), F(y), k, k, 'white');
     }
   }
+  // New Year's morning (the fukuwarai stage): on a win the first sunrise by Mt. Fuji, and a hawk with an eggplant (the
+  // three lucky things of the year's first dream).
+  const HAWK = [['b...............b', '.bb...........bb.', '..bbb.......bbb..', '...bbbb...bbbb...', '....bbbbbbbbb....', '.lbbbbbbbbbbbbww.', '..llbbbbbbbbbbwkw', '......llllll...gg'],
+    ['', '', '', '.lbbbbbbbbbbbbww.', '..llbbbbbbbbbbwkw', '..bbbbllllllbbbgg', '.bbb.........bbb.', 'bb.............bb']];
+  const NASU = ['...gg..', '..gggg.', '.vvggv.', 'vhvvvv.', 'vhvvvvv', 'vvvvvv.', '.vvvv..'];
+  const DCOL = { b: 'wood', l: 'beam', w: 'white', k: 'ink', g: 'orangeHi' }, NCOL = { g: 'leaf', v: 'nasu', h: 'nasuHi' };
+  let dawnCv = null;
+  function dawn() {
+    if (dawnCv) return dawnCv;
+    dawnCv = GS.makeCanvas(256, 224); const c = dawnCv.getContext('2d'), rnd = lcg(2027), top = 56, mid = 58;
+    GS.gradRows(c, 0, 143, ['sky2', 'sky4', 'sky5', 'sun', 'cream']);
+    [[30, 'sun'], [25, 'cream'], [18, 'goldHi']].forEach(([r, cl]) => GS.circle(c, 226, 66, r, cl, { fill: true }));
+    for (const [x, y, w] of [[150, 34, 40], [196, 92, 52], [4, 30, 30], [120, 118, 60], [226, 22, 30]]) {   // clouds
+      GS.rect(c, x, y, w, 2, 'cream'); GS.rect(c, x + 8, y - 2, w - 18, 2, 'cream'); GS.rect(c, x + 5, y + 2, w - 24, 1, 'sun');
+    }
+    for (let y = top; y < 146; y++) {                        // the mountain, its foot wider and wider
+      const d = y - top, hw = R(9 + d * .75 + d * d * .011);
+      for (let x = mid - hw; x <= mid + hw; x++) {
+        const snow = d < 27 + 7 * Math.sin(x * .55) + 4 * Math.sin(x * 1.3), lit = x > mid + d * .2;
+        GS.rect(c, x, y, 1, 1, snow ? (lit ? 'white' : 'blueHi') : lit ? 'sky3' : 'sky2');
+      }
+    }
+    for (let x = 150; x < 256; x++) {                        // the hills under the sun (the orange score stands on them)
+      const k = GS.clamp((x - 150) / 56, 0, 1), top = 144 - R(k * k * (3 - 2 * k) * 45 + Math.sin(x * .16) * 2 * k);
+      GS.rect(c, x, top, 1, 144 - top, 'sky3'); GS.rect(c, x, top, 1, 1, 'sky4');
+    }
+    for (let i = 0; i < 20; i++) GS.rect(c, F(rnd() * 250), 138 + F(rnd() * 6), 10 + F(rnd() * 26), 1, 'sun');   // mist
+    GS.rect(c, 0, 144, 256, 80, 'waterDk');
+    return dawnCv;
+  }
+  function skyDawn(L, t) {
+    L.bg1.drawImage(dawn(), 0, 0);
+    L.bg2.drawImage(waterCanvas('win'), 0, 144);
+    const f = red() ? 0 : t;
+    for (let i = 0, y = 146; y < 224; y += 2, i++) {
+      const w = 8 + F((y - 144) / 4) + ((i * 7) % 5);
+      GS.rect(L.bg2, 226 - (w >> 1) + JIT[i % 8], y, w, 1, i + F(f / 8) & 1 ? 'goldHi' : 'sun');
+    }
+    const s = red() ? 305 : t % 520, x = R(-30 + s * .8), y = R(24 + Math.sin(s / 30) * 4), up = !red() && F(s / 12) & 1;
+    if (x > 260) return;
+    GS.cake.stamp(L.bg1, HAWK[up ? 1 : 0], DCOL, x, y); GS.cake.stamp(L.bg1, NASU, NCOL, x + 7, y + 8);
+  }
   function skyWin(L, t, D) {
     GS.gradRows(L.bg1, 0, 143, ['win1', 'win2']);
     if (D.stage === 'rain') rainbow(L.bg1);
@@ -467,7 +517,7 @@
   const PODIUM = { blue: 16, orange: 132 };
   function drawScene(L, D, t) {
     const xmas = D.stage === 'cake';
-    if (D.o === 'win') (xmas ? skyEve : skyWin)(L, t, D); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
+    if (D.o === 'win') (xmas ? skyEve : D.stage === 'fukuwarai' ? skyDawn : skyWin)(L, t, D); else if (D.o === 'lose') skyLose(L); else skyDraw(L, t);
     ['blue', 'orange'].forEach(team => podium(L, PODIUM[team], 108, D.winner === team ? 160 : 168));
     if (xmas) snow(L.bg2, t); else if (D.o === 'lose') rain(L.bg2, t);
     GS.fx.wave = D.o !== 'lose' && !xmas && !red() ? { y0: 145, y1: 223, amp: 1, period: 32, phase: F(t / 2) } : null;
@@ -548,6 +598,7 @@
         if (mode === 'win') waterColumn(c, x, y, name, flip, still ? 0 : t);
         GS.spr(c, name, x, y, { pal: team, flipX: flip });
         if (D.stage === 'cake') GS.cake.bustHat(c, x, y, name, flip);
+        else if (D.stage === 'fukuwarai') GS.fuku.bustCap(c, x, y, name, flip);
         if (mode === 'lose' && !still) drip(c, x, y, name, flip, k + i * 4);
       });
     });
@@ -715,8 +766,14 @@
     if (et >= P3.STAMP) drawStamp(c, D, et);
   }
 
+  // page 0: the card
+  function drawP0(L, D, et, t) {
+    GS.fuku.card(L.obj, D.face, P0, et, t);
+    if (et >= P0.FINAL && GS.blink(et - P0.FINAL, 30, 30)) GS.text8(L.hud, '▼', 236, 206, { set: 'santa', style: 'plain' });
+  }
   function drawPage(L, p, D, et, t, menu) {
-    if (p === 1) drawP1(L, D, et, t);
+    if (p === 0) drawP0(L, D, et, t);
+    else if (p === 1) drawP1(L, D, et, t);
     else if (p === 2) drawP2(L, D, et, t);
     else drawP3(L, D, et, t, menu);
   }
@@ -757,6 +814,7 @@
     });
   }
   function sayText(p, D) {
+    if (p === 0) return 'あけまして おめでとう。ことしも よろしくです。';
     if (p === 1) return (D.versus && D.winner ? HEAD[D.head].text + ' ' : '') + D.sub + ' ' + D.reasonText + '。' + 'TIME ' + fx1(D.time);
     if (p === 2) return 'せいせきひょう。' + D.selves.map(q => q.name8 + ' KO ' + R(q.ko || 0) + '、HIT ' + R(q.hit || 0) + '/' + R(q.shot || 0)).join('。');
     // たいせん: whose title, and the tally
@@ -769,12 +827,12 @@
     title: 'リザルト',
     states: STATES,
     labels: LABELS,
-    // BGM 04 after the decision's jingle, on all three pages (it goes on from page to page)
+    // BGM 04 after the decision's jingle, on every page (it goes on from page to page)
     bgm() { return 'result'; },
     enter(st, params) {
       let [o, p] = parse(st);
       params = params || {};
-      // live: the real match (page 1 reads the snapshot, pages 2-3 get the same data set in params.src).
+      // live: the real match (the first page reads the snapshot, the others get the same data set in params.src).
       // The snapshot's winner decides the outcome; a different state id only warns.
       const src = params.live === true ? (params.src && params.src.live ? params.src : liveFromApp()) : null;
       if (src && src.outcome !== o) {
@@ -783,14 +841,16 @@
       }
       // which mock data set: params.variant (carried from page to page), else derived from the decision (params.from)
       const want = src ? null : params.variant || VARIANT_OF[params.from] || null;
-      const variant = want && VARIANT_OUTCOME[want] === o ? want : null;
-      Object.assign(S, { o, page: p, variant, live: !!src, src, D: data(o, variant, src), skipAdd: 0, lastEt: -1, leave: null, params });
+      const variant = want && VARIANT_OUTCOME[want] === o ? want : null, D = data(o, variant, src);
+      if (p === 1 && D.face && !params.page) p = 0;
+      Object.assign(S, { o, page: p, variant, live: !!src, src, D, skipAdd: 0, lastEt: -1, leave: null, params });
       S.events = eventsFor(p, S.D);
       S.menu = p === 3 ? makeMenu() : null;
       if (S.menu) GS.activeMenu = S.menu;   // deck buttons pick on this menu even before the page is complete
       if (params.page) GS.transition('pageIn');
       else GS.transition('fadeIn', { frames: 16 });   // black (play) -> 16f fade-in
       GS.shell.say(sayText(p, S.D));
+      if (p === 0) Promise.resolve().then(() => { const rom = document.getElementById('rom'); if (S.page === 0 && rom) rom.setAttribute('aria-label', 'ゲーム画面：リザルト ねんがじょう'); });   // (after the shell's own)
     },
     update(t, input) {
       if (!S.D) return;
@@ -802,7 +862,7 @@
       const fin = finalOf(S.page, S.D);
       if (S.page < 3) {
         if (et < fin) { if (input.pressed('any')) skip(t); return; }
-        if (input.pressed('any') || et >= (S.page === 1 ? P1.AUTO : P2.AUTO)) nextPage();
+        if (input.pressed('any') || et >= [P0, P1, P2][S.page].AUTO) nextPage();
         return;
       }
       const m = S.menu;

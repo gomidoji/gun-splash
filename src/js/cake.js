@@ -12,6 +12,8 @@
   // art built once: draw(context) on a w x h canvas
   const ART = {};
   const art = (key, w, h, draw) => ART[key] || (draw((ART[key] = GS.makeCanvas(w, h)).getContext('2d')), ART[key]);
+  // art from rows of letters, mirrored when left
+  const sprite = (key, rows, K, left) => art(key + !!left, rows[0].length, rows.length, c => stamp(c, left ? rows.map(r => [...r].reverse().join('')) : rows, K, 0, 0));
   const SPRINKLES = ['berry', 'leaf', 'gold', 'blue', 'self2'];
   const PLATE = { w: 70, h: 62 };          // the chocolate plate under the zone (map px)
 
@@ -258,7 +260,7 @@
     '.krrkkrrrrrrrrrrrrddk...', '.kkk.khrrrrrrrrrrrrdk...', 'kwwwkkhrrrrrrrrrrrrddk..', 'kwwskkkkkkkkkkkkkkkkkkk.', 'kwsskkwwwwwwwwwwwwwwwwwk', '.kkk.kwwwwwwwwwwwwwwwssk',
     '.....kwwwswwwwswwwwswssk', '......kkkkkkkkkkkkkkkkk.'];
   const HAT_K = { k: 'ink', r: 'santa', h: 'santaHi', d: 'santaDk', w: 'icing', s: 'silverDk' };
-  const hatArt = (rows, left) => art(`hat${rows.length}${!!left}`, rows[0].length, rows.length, c => stamp(c, left ? rows.map(r => [...r].reverse().join('')) : rows, HAT_K, 0, 0));
+  const hatArt = (rows, left) => sprite('hat' + rows.length, rows, HAT_K, left);
   const hat = (c, sx, sy, left) => c.drawImage(hatArt(HAT, left), sx - 8, sy - 13);
   // on a bust (result.js) drawn at (x, y) in the pose `name`
   function bustHat(c, x, y, name, left) {
@@ -266,6 +268,6 @@
     c.drawImage(hatArt(BIG_HAT, left), left ? x + 7 - hx : x + 1 + hx, y - 5 + hy);
   }
 
-  GS.cake = { map, berries, flames, holes, marks, forks, shown, hat, bustHat, stamp, DOWN, BITE,
+  GS.cake = { map, berries, flames, holes, marks, forks, shown, hat, bustHat, px, stamp, art, sprite, DOWN, BITE,
     prewarm() { hand(); cloth(); [0, 1, 2].forEach(berry); } };   // the art, built before it is needed in a match
 })();

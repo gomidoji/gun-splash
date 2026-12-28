@@ -117,6 +117,12 @@
       ground: ['cake', 'cakeLo'],
       poolNames: { 'home-blue': '北西', 'home-orange': '南東', north: '北', south: '南' },
     },
+    // look 'fukuwarai': fuku.js draws the map, the parts and the nose; its ground is not drawn
+    fukuwarai: {
+      nameRom: ['くしゃみの', 'ふくわらい'], levelRom: 'じっけん', look: 'fukuwarai',
+      descRom: ['まゆも くちも うごく かべ', 'うって おして すべらせろ!', 'ムズムズしたら くしゃみだ!'],
+      ground: ['tatami', 'tatamiLo'],
+    },
   };
 
   // ---- pool names from coordinates (seen from the zone centre) ------------
@@ -191,7 +197,7 @@
   // Builds GS.RULES (the CONFIG values the classic scripts read) / GS.ZONE / GS.SPAWN / GS.STAGES / GS.LAB_STAGES from
   // the game.mjs namespace. GS.STAGES keeps the ROM format: { id, no, name, nameRom, level, levelRom, cpu, difficulty,
   // special, lab, tag, tagSet, short, desc, descRom, obstacles, blocks, pools: [{ id, x, y, rx, ry, angle, phase,
-  // capacity, initial, slow, well, dir, label }], wetZone, taps: [{ x, y, pool }], ground, look, cake, doors }.
+  // capacity, initial, slow, well, dir, label }], wetZone, taps: [{ x, y, pool }], ground, look, cake, face, doors }.
   // Initial pool water and the spawn points are read from a fresh probe Game per stage (they live in
   // Game.reset, not in an export).
   GS.setGameData = function (rules) {
@@ -239,6 +245,7 @@
         // how the map is drawn (null: the plain ground and walls); sliding doors, drawn over it by GS.drawDoors
         look: rom.look || null,
         cake: s.cake ? rules.cakeSteps() : null,   // its steps, for the card
+        face: s.face ? rules.faceParts() : null,   // its parts at the start
         doors: (s.doors || []).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
       };
     };

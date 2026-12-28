@@ -216,6 +216,7 @@ const app = {
       // initial = used + discarded + Σ water of the living + remaining (game.mjs conservation; dead actors hold 0)
       water: { used: game.usedWater, discarded: game.discardedWater, remaining: game.remainingWater(), initial: game.initialTotalWater },
       opened: openedNow,   // the stage id this win opened, or null
+      face: game.face && game.face.parts.map(({ kind, x, y, w, h }) => ({ kind, x, y, w, h })),   // the fukuwarai as it ended
       tally: { ...app.session.vs },   // versus: the rounds 1P won, 2P won and the draws (this one too, once recorded)
     };
   },

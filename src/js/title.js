@@ -811,7 +811,7 @@
     return (greyMaps[st.id] = cv);
   }
   // preview map at (x, y): ground, walls, sand, doors, puddles (initial level), pumps (2x2), zone ring r8; on the card,
-  // the rain stage's rain, and the cake being eaten
+  // the rain stage's rain, the cake being eaten, the fukuwarai's sneezes
   function drawPreview(c, st, x, y, f, card) {
     const rain = card && st.look === 'rain';
     c.drawImage(GS.mapCanvas(st.id, MAP.s), x, y);
@@ -823,6 +823,7 @@
     GS.drawZone(c, x, y, MAP.s, 'neutral', f);
     if (rain) cardRain(c, x, y, f, true);
     if (card && st.cake) cardCake(c, st.cake, x, y, f);
+    if (st.face) GS.fuku.parts(c, card ? GS.fuku.sneezes(st.face, f) : st.face, x, y, MAP.s);
   }
   // The cake stage's card: a step goes every second, as in a match every ten, then the cake is whole again (reduced
   // motion: a still with the first step gone and the next one marked).

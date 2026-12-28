@@ -13,7 +13,7 @@ function load() {
   return GS.bgm;
 }
 const bgm = load();
-const ALL = [...bgm.tracks(), bgm.track('xmas')];   // with the cake stage's own, which the sound test leaves out
+const ALL = [...bgm.tracks(), bgm.track('xmas'), bgm.track('newyear')];   // with the lab stages' own, which the sound test leaves out
 const TPQ = bgm.TPQ;
 // values made in the sandbox have the sandbox's Array.prototype, which deepStrictEqual tells apart: copy them out
 const plain = x => JSON.parse(JSON.stringify(x));
