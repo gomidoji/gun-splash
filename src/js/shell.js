@@ -12,6 +12,7 @@
   const rom = $('#rom'), stageEl = $('#stage'), bezel = $('#bezel'), crt = $('#crt');
   const deckEl = $('#deck'), railL = $('#rail-l'), railR = $('#rail-r'), legendEl = $('#legend'), subEl = $('#subtitle');
   const topbar = $('#topbar'), bootEl = $('#boot'), settingsEl = $('#settings'), mockEl = $('#mockpanel');
+  const nameEl = $('#namecard'), nameIn = $('#name-in'), nameNote = $('#name-note');
   const manualLayer = $('#manual-layer'), manualFrame = $('#manual-frame'), liveEl = $('#live'), toastsEl = $('#toasts');
   const stickEl = $('#stick');
 
@@ -289,6 +290,8 @@
     return g;
   }
   function hintEl() { return el('p', 'deck-hint', legend.touch || ''); }
+  // [the button that writes a name on the New Year's card] (result.js), [] elsewhere
+  function nameButton(cls) { return deckSpec.name ? [button('なまえを いれる', cls, () => deckSpec.name())] : []; }
   function renderDeck() {
     const at = $('.dk-menu') ? $('.dk-menu').scrollTop : 0;
     deckEl.textContent = ''; railL.textContent = ''; railR.textContent = '';
@@ -307,7 +310,7 @@
         const fr = el('div', 'pad pad-fire'); fr.append(el('span', 'pad-label', 'おしている間 うつ'));
         pad.append(mv, fr, weaponButton());
         deckEl.append(pad);
-      } else if (t === 'next') deckEl.append(button('つぎへ ▼', 'dk-next primary', pressBtn('ok')));
+      } else if (t === 'next') deckEl.append(button('つぎへ ▼', 'dk-next primary', pressBtn('ok')), ...nameButton('dk-back'));
       else deckEl.append(button('取扱説明書をひらく', 'dk-back', openManualHere));
     } else if (lay === 'landscape' || (lay === 'pc' && mqAnyCoarse.matches)) {
       if (lay === 'landscape') { railL.append(railTop('l')); railR.append(railTop('r')); }
@@ -323,7 +326,7 @@
         midR.append(weaponButton());
         const fr = el('div', 'pad pad-fire'); fr.append(el('span', 'pad-label', 'うつ'));
         botR.append(fr);
-      } else if (t === 'next') midR.append(button('つぎへ ▼', 'primary', pressBtn('ok')));
+      } else if (t === 'next') midR.append(button('つぎへ ▼', 'primary', pressBtn('ok')), ...nameButton());
       railL.append(botL); railR.append(midR, botR);
     }
     if (at && $('.dk-menu')) $('.dk-menu').scrollTop = at;   // the list made anew: as far down as it was
@@ -333,7 +336,7 @@
   // play: left half of the screen = stick, right half = fire, buttons excluded
   const pads = { move: null, fire: null };
   function playTouchActive() { return deckSpec.type === 'play' && (GS.state.layout !== 'pc' || mqAnyCoarse.matches); }
-  function overlayOpen() { return GS.state.manualOpen || GS.state.settingsOpen || !mockEl.hidden || body.classList.contains('boot-open'); }
+  function overlayOpen() { return GS.state.manualOpen || GS.state.settingsOpen || GS.state.nameOpen || !mockEl.hidden || body.classList.contains('boot-open'); }
   document.addEventListener('pointerdown', e => {
     if (!playTouchActive() || e.pointerType === 'mouse' || overlayOpen()) return;
     if (e.target.closest('button, a, input, select, .panel, #topbar')) return;
@@ -365,11 +368,11 @@
   document.addEventListener('dblclick', e => { if (playTouchActive() || document.documentElement.classList.contains('zoom-locked')) e.preventDefault(); });
   // "がめんを タッチ" (title intro, demo, result pages 1-2): with a deck of type none / next, a tap on the deck, a rail,
   // the bezel or the wallpaper counts like a tap on the ROM ('any'; core.js handles the ROM itself). Buttons, panels,
-  // the top bar and the overlays keep their own meaning.
+  // the top bar and the overlays keep their own meaning. Not on the New Year's card: a miss beside its name would turn it.
   document.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || overlayOpen()) return;
     const t = deckSpec.type || 'none';
-    if (t !== 'none' && t !== 'next') return;
+    if (t !== 'none' && t !== 'next' || deckSpec.name) return;
     const tg = e.target;
     if (!tg || !tg.closest || tg.closest('#rom, button, a, input, select, textarea, label, .panel, #topbar, #boot, #manual-layer, #toasts')) return;
     GS.input.press('any');
@@ -549,12 +552,13 @@
     restoreFocus(manualReturn); manualReturn = null;
   }
   GS.shell.closeManual = closeManual;
-  // Background is inert while a modal layer is open (launcher, settings, manual): no focus, not in the a11y tree.
+  // Background is inert while a modal layer is open (launcher, settings, manual, the card's name): no focus, not in the
+  // a11y tree.
   function syncInert() {
-    const manual = !!GS.state.manualOpen, settings = !settingsEl.hidden, boot = !bootEl.hidden;
-    appEl.inert = manual || settings || boot;
+    const manual = !!GS.state.manualOpen, settings = !settingsEl.hidden, boot = !bootEl.hidden, name = !nameEl.hidden;
+    appEl.inert = manual || settings || boot || name;
     settingsEl.inert = manual;
-    mockEl.inert = manual || settings;
+    mockEl.inert = manual || settings || name;
     bootEl.inert = manual;
   }
   window.addEventListener('message', e => {
@@ -629,19 +633,23 @@
       });
     });
   }
-  let settingsReturn = null;
+  // 設定 and the card's name, one at a time: the page under it waits (GS.state[open]) and gets the focus back
+  let dialogReturn = null;
+  function openDialog(panel, open) {
+    dialogReturn = focusTrigger();
+    panel.hidden = false; GS.state[open] = true; GS.dirty = true; GS.input.clear(); releasePad(); syncInert();
+  }
+  function closeDialog(panel, open) {
+    if (panel.contains(document.activeElement)) document.activeElement.blur(); // back to the page (game keys)
+    panel.hidden = true; GS.state[open] = false; GS.dirty = true; syncInert();
+    restoreFocus(dialogReturn); dialogReturn = null;
+  }
   function openSettings() {
     if (!settingsEl.hidden) return;
-    settingsReturn = focusTrigger();
-    settingsEl.hidden = false; GS.state.settingsOpen = true; GS.dirty = true; GS.input.clear(); releasePad(); syncSettings(); syncInert();
+    openDialog(settingsEl, 'settingsOpen'); syncSettings();
     const b = $('#settings .seg button.on') || $('#settings button'); if (b) b.focus();
   }
-  function closeSettings() {
-    if (settingsEl.hidden) return;
-    if (settingsEl.contains(document.activeElement)) document.activeElement.blur(); // back to the page (game keys)
-    settingsEl.hidden = true; GS.state.settingsOpen = false; GS.dirty = true; syncInert();
-    restoreFocus(settingsReturn); settingsReturn = null;
-  }
+  function closeSettings() { if (!settingsEl.hidden) closeDialog(settingsEl, 'settingsOpen'); }
   function toggleSettings() { if (settingsEl.hidden) openSettings(); else closeSettings(); }
   // 「ステージの進みぐあいを最初にもどす」 (live build, GS.app.resetProgress): the first press asks again on the button
   // itself for 4 s, the second one resets and says so (4 s, then the label is back)
@@ -655,16 +663,42 @@
     clearTimeout(progressTimer);
     progressTimer = setTimeout(() => { progressAsking = false; b.textContent = PROGRESS_LABEL[0]; }, 4000);
   }
-  // aria-modal dialog: keep Tab inside the panel
-  settingsEl.addEventListener('keydown', e => {
+  // aria-modal dialogs: keep Tab inside the panel
+  [settingsEl, nameEl].forEach(panel => panel.addEventListener('keydown', e => {
     if (e.key !== 'Tab') return;
-    const f = $$('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])', settingsEl).filter(x => !x.disabled && x.offsetParent !== null);
+    const f = $$('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])', panel).filter(x => !x.disabled && x.offsetParent !== null);
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1], a = document.activeElement;
-    if (e.shiftKey && (a === first || !settingsEl.contains(a))) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && (a === last || !settingsEl.contains(a))) { e.preventDefault(); first.focus(); }
-  });
+    if (e.shiftKey && (a === first || !panel.contains(a))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (a === last || !panel.contains(a))) { e.preventDefault(); first.focus(); }
+  }));
   $$('#settings .seg').forEach(seg => seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setPref(seg.dataset.key, b.dataset.v); }));
+
+  // ------------------------------------------------------------------ the name on the New Year's card (result.js)
+  // ask: { name: what the field starts with, hint: what an empty one stands for, type(text): told of every change, returns
+  // what is wrong with it ('' = nothing), end(ok): the window closed }
+  let ask = null;
+  GS.shell.askName = function (a) {
+    ask = a; openDialog(nameEl, 'nameOpen');
+    nameIn.value = a.name; nameIn.placeholder = a.hint; checkName();
+    nameIn.focus(); nameIn.select();
+  };
+  function checkName() {
+    nameNote.textContent = ask.type(nameIn.value);
+    nameIn.setAttribute('aria-invalid', String(!!nameNote.textContent));
+    GS.dirty = true;
+  }
+  function closeName(ok) {
+    if (ok && nameNote.textContent) { nameIn.focus(); return; }
+    closeDialog(nameEl, 'nameOpen');
+    ask.end(ok);
+  }
+  nameIn.addEventListener('input', checkName);
+  // the field keeps the keys while the window is open (the second click of a double click lands behind it)
+  document.addEventListener('mousedown', e => { if (!nameEl.hidden && e.target !== nameIn) e.preventDefault(); });
+  // (while an IME is converting, Enter and Esc are its own: keyCode 229)
+  const imeKey = e => e.isComposing || e.keyCode === 229;
+  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !imeKey(e)) { e.preventDefault(); closeName(true); } });
 
   // ------------------------------------------------------------------ MOCK panel
   function renderMock() {
@@ -785,6 +819,8 @@
     settings: toggleSettings,
     mock: toggleMock,
     'close-settings': closeSettings,
+    'close-name': () => closeName(false),
+    'name-ok': () => closeName(true),
     'close-mock': () => { mockEl.hidden = true; },
     reset: () => { closeSettings(); goTitle(); },
     boot: () => { closeSettings(); showBoot(); },
@@ -799,10 +835,13 @@
     const f = actions[b.dataset.act]; if (!f) return;
     e.preventDefault(); f(); if (b.blur && !b.closest('.panel')) b.blur();
   });
+  // a click on the ROM, for a screen that asks for the keyboard (a phone brings it up only inside the click)
+  rom.addEventListener('click', () => { const d = GS.screens[curId]; if (d && d.click) safeCall(() => d.click()); });
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (GS.state.manualOpen) { closeManual(); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (!settingsEl.hidden) { closeSettings(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (!nameEl.hidden) { if (!imeKey(e)) { closeName(false); e.preventDefault(); } e.stopImmediatePropagation(); return; }
     if (!mockEl.hidden && mockEl.contains(document.activeElement)) { mockEl.hidden = true; e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 

@@ -3,7 +3,8 @@
  *   page 1 しょうはい      : heading, reason, capture-time tally, busts on the podium, one-line comment
  *   page 2 せいせきひょう  : 6-row table, max of each column in gold, team zone, YOU weak shots
  *   page 3 水の ゆくえ     : where the 1200 water went (largest-remainder rounding), title stamp, record, tip, menu
- * After a match on the fukuwarai stage page 0 comes first (state *-1 too): the New Year's card with its face (fuku.js).
+ * After a match on the fukuwarai stage page 0 comes first (state *-1 too): the New Year's card with its face (fuku.js),
+ * where the player can write a name (N, a click on the old one, or the deck's button; the window is shell.js askName).
  * Data: GS.MOCK.result[win|lose|draw] (data.js). The comment, tip and title (称号) are computed from the
  * rules below and checked against the mock data's own values (console.warn on a mismatch).
  * Variant: GS.go('result', 'win-1', {from: 'end-final'}) uses the wipe-out win 'winWipe' (FINAL SPLASH!,
@@ -18,7 +19,8 @@
  *
  * Timing: every page has its own clock `et` (frames). The first input during a page's animation jumps
  * `et` to the page's final state, the next input turns the page (pageOut 8f + pageIn 8f). Page 0 turns by
- * itself at f480, page 1 at f330, page 2 at f110. Page 3 ends on the menu. R = もういちど on every page.
+ * itself at f660 (not once the window for its name was opened), page 1 at f330, page 2 at f110. Page 3 ends on
+ * the menu. R = もういちど on every page.
  * Reduced motion: each page reaches its final state in 40f through 3 steps (no count-up, falling letters,
  * shake, typewriter, palette cycling, pose loops, rain or waves).
  */
@@ -46,7 +48,8 @@
   // (P2.AUTO keeps "end -> page 3 menu with no input" at about 12.5 s)
   const P2 = { ROW: 8, STEP: 8, GOLD: 56, ZONE: 56, ZONE_END: 86, WEAK: 86, NEXT: 90, FINAL: 90, AUTO: 110 };
   const P3 = { BAR: 8, STEP: 16, PERFECT: 76, STAMP: 106, LAND: 110, TIP: 110 };
-  const P0 = { PART: 24, STEP: 10, WRITE: 92, SHEEP: 140, FINAL: 176, AUTO: 480 };   // the card: the face's parts, the greeting, the sheep
+  // the card: the face's parts, the greeting, the sheep; then it asks for a name (WORDS of every TURN frames)
+  const P0 = { PART: 24, STEP: 10, WRITE: 92, SHEEP: 140, FINAL: 176, ASK: 188, TURN: 240, WORDS: 150, AUTO: 660 };
   // reduced motion: [frames, et] steps; after the last step et = max(t, final)
   const STEPS = { 0: [[20, P0.WRITE - 1], [40, P0.SHEEP - 1]], 1: [[20, P1.REASON + 8], [40, P1.TALLY_END]], 2: [[20, P2.GOLD], [40, P2.ZONE_END]], 3: [[20, P3.PERFECT], [40, P3.LAND]] };
 
@@ -314,6 +317,7 @@
       D.face.forEach((q, i) => add(P0.PART + i * P0.STEP + 2, 'stamp'));
       for (let i = 0; i < 10; i++) add(P0.WRITE + i * 4, 'tally');
       add(P0.SHEEP, 'baa');
+      if (!asked) add(P0.ASK, 'msg', { say: 'なまえを いれてね' });
     } else if (p === 1) {
       if (D.jingle) add(0, D.jingle, { always: true });   // jingle together with the fade-in of page 1 (not live)
       const top = Math.max(F(D.capture.blue), F(D.capture.orange));
@@ -768,7 +772,7 @@
 
   // page 0: the card
   function drawP0(L, D, et, t) {
-    GS.fuku.card(L.obj, D.face, P0, et, t);
+    GS.fuku.card(L.obj, D.face, P0, et, t, cardName, !asked);
     if (et >= P0.FINAL && GS.blink(et - P0.FINAL, 30, 30)) GS.text8(L.hud, '▼', 236, 206, { set: 'santa', style: 'plain' });
   }
   function drawPage(L, p, D, et, t, menu) {
@@ -785,12 +789,50 @@
   const TARGET = { retry: ['play', 'countdown', { from: 'result' }], stage: ['title', 'stage1', { fade: true }], title: ['title', 'title', {}] };
   const LIVE_TARGET = { retry: 'retry', stage: 'toStageSelect', title: 'toTitle' };   // GS.app methods (live)
 
+  // The name on the card: the maker's until the player writes one (kept while the page is open, never saved). asked: the
+  // window was opened once: the card asks no more, and it waits for a press.
+  const MAKER = 'Gomidoji', NAME_AT = { x: 0, y: 191, w: 187, h: 33 };   // (to the corner: easy to hit)
+  let cardName = MAKER, asked = false;
+  function onName() {
+    const p = GS.input.pointer, q = NAME_AT;
+    return S.page === 0 && !S.leave && curEt(GS.current.t) >= P0.FINAL && p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h;
+  }
+  function writeName() {
+    if (S.page !== 0 || S.leave || GS.fx.bright < 15) return;   // (not while it fades in: the window would keep it dark)
+    const before = cardName;
+    skip(GS.current.t);
+    S.events = [];   // (its sounds would come after the window)
+    asked = true;
+    GS.shell.askName({
+      name: before === MAKER ? '' : before, hint: MAKER,
+      // the card shows it as it is typed; returns what is wrong with it
+      type(text) {
+        const q = GS.fuku.tidy(text);
+        cardName = q.name || MAKER;
+        return q.no ? '「' + q.no + '」は書けません。かな・英数字・記号で書いてください。' : q.long ? '長すぎます。かな8文字、英数字なら16文字までです。' : '';
+      },
+      end(ok) {
+        if (!ok) cardName = before;
+        GS.sfx(ok ? 'ok' : 'back');
+        if (ok) GS.shell.say('2027 ' + cardName);
+      },
+    });
+  }
+  // N, or a press on the name (its click opens the window: click() below); true: the press was for it
+  function nameInput(input) {
+    if (input.pressed('name')) { writeName(); return true; }
+    const over = onName(), press = input.pointer.justDown;
+    if (over !== S.over) GS.shell.setCursor((S.over = over) ? 'pointer' : '');
+    if (press) S.miss = !over && input.pointer.down;   // (also one from before the card was complete)
+    return over && press;
+  }
+
   function curEt(t) { return etAt(S.page, t, S.skipAdd, S.D); }
   function fire(prev, et) {
     if (et <= prev) return;
     const hit = S.events.filter(e => e.t > prev && e.t <= et);
     if (!hit.length) return;
-    if (et - prev <= 1) { hit.forEach(e => { GS.sfx(e.sfx); if (e.shake) GS.shake(2, 4); }); return; }
+    if (et - prev <= 1) { hit.forEach(e => { GS.sfx(e.sfx); if (e.shake) GS.shake(2, 4); if (e.say) GS.shell.say(e.say); }); return; }
     // a jump (skip / reduced motion): the always-events plus only the last sound, no shake
     hit.filter(e => e.always).forEach(e => GS.sfx(e.sfx));
     const last = hit.filter(e => !e.always).pop();
@@ -843,7 +885,7 @@
       const want = src ? null : params.variant || VARIANT_OF[params.from] || null;
       const variant = want && VARIANT_OUTCOME[want] === o ? want : null, D = data(o, variant, src);
       if (p === 1 && D.face && !params.page) p = 0;
-      Object.assign(S, { o, page: p, variant, live: !!src, src, D, skipAdd: 0, lastEt: -1, leave: null, params });
+      Object.assign(S, { o, page: p, variant, live: !!src, src, D, skipAdd: 0, lastEt: -1, leave: null, over: false, miss: false, params });
       S.events = eventsFor(p, S.D);
       S.menu = p === 3 ? makeMenu() : null;
       if (S.menu) GS.activeMenu = S.menu;   // deck buttons pick on this menu even before the page is complete
@@ -859,10 +901,11 @@
       fire(S.lastEt, et);
       S.lastEt = et;
       if (input.pressed('restart')) { goTarget('retry'); return; }
+      if (S.page === 0 && nameInput(input)) return;
       const fin = finalOf(S.page, S.D);
       if (S.page < 3) {
         if (et < fin) { if (input.pressed('any')) skip(t); return; }
-        if (input.pressed('any') || et >= [P0, P1, P2][S.page].AUTO) nextPage();
+        if (input.pressed('any') || et >= [P0, P1, P2][S.page].AUTO && !(S.page === 0 && asked)) nextPage();
         return;
       }
       const m = S.menu;
@@ -882,8 +925,11 @@
       const [o, p] = parse(st), D = data(o);
       drawPage(L, p, D, finalOf(p, D), 0, p === 3 ? makeMenu() : null);
     },
-    deck(st) { return { type: parse(st)[1] === 3 ? 'menu' : 'next' }; },
+    // a click on the screen, told by the shell inside the click itself: a phone brings up its keyboard only then
+    click() { if (!S.miss && onName()) writeName(); S.miss = false; },
+    deck(st) { return { type: parse(st)[1] === 3 ? 'menu' : 'next', name: S.page === 0 ? writeName : null }; },
     legend(st) {
+      if (S.page === 0) return { pc: 'Enter：つぎへ ／ N：なまえを いれる ／ R：もういちど', touch: 'なまえを タッチすると かきかえられるよ' };
       return {
         pc: 'Enter：つぎへ・けってい ／ ↑↓←→：えらぶ ／ R：もういちど',
         touch: parse(st)[1] === 3 ? '下のボタンで えらんでね' : 'がめんの どこを タッチしても つぎへ',

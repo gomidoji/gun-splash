@@ -1,6 +1,6 @@
 /* Makes the bundled web fonts in src/fonts/: the four OFL fonts the game and the manual use, each cut down to the
- * characters src/ can show: those of its text with the comments stripped (strip.mjs), plus printable ASCII. (The full
- * Japanese fonts are about 17 MB together.)
+ * characters src/ can show: those of its text with the comments stripped (strip.mjs), plus what people type (RANGES).
+ * (The full Japanese fonts are about 17 MB together.)
  *
  *   npm run fonts
  *
@@ -40,8 +40,9 @@ export const FACES = [
   { family: 'M PLUS Rounded 1c', weight: 800, name: 'MPLUSRounded1c-ExtraBold', license: 'MPLUSRounded1c-OFL.txt' },
 ];
 
-// always in, used or not: printable ASCII (cheap, and what people type into the manual's MEMO page)
-const RANGES = [[0x20, 0x7E]];
+// always in, used or not: printable ASCII, every kana and two hearts (cheap, and what people type: the name on the New
+// Year's card, the manual's MEMO page)
+const RANGES = [[0x20, 0x7E], [0x3041, 0x3096], [0x309D, 0x309E], [0x30A1, 0x30FE], [0x2661, 0x2661], [0x2665, 0x2665]];
 // all four fonts have these: a face that comes back without one it was asked for is a broken download
 const MUST_HAVE = [[0x21, 0x7E], [0x3041, 0x3093], [0x30A1, 0x30F6]];
 // the code points of `text` in MUST_HAVE

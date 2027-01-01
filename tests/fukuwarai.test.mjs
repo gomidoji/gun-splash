@@ -253,6 +253,15 @@ test('fukuwarai: a match started mirrored stays mirrored, parts and all', () => 
 });
 
 // ---------------------------------------------------------------- the play screen
+// a match decided at once, as far as its New Year's card
+function decide(GS, won) {
+  GS.app.startRound('fukuwarai');
+  GS.tick(300);
+  for (const a of GS.app.game.actors) if (a.team === (won ? 1 : 0)) Object.assign(a, { alive: false, hp: 0 });
+  for (let i = 0; i < 300 && GS.current.id !== 'result'; i++) GS.tick(1);
+  assert.deepEqual([GS.current.state, GS.screens.result._debug().page], [won ? 'win-1' : 'lose-1', 0]);
+}
+
 test('fukuwarai, on screen: its lines fit; one, two and versus players: breath, sneeze, pause and result draw', async () => {
   const play = await source('js/play.js');
   for (const line of ['まゆも くちも うつと すべる!', 'からだで おして たてに しろ!', 'ひつじが はなを くすぐる!']) {
@@ -296,7 +305,7 @@ test('fukuwarai, on screen: its lines fit; one, two and versus players: breath, 
     press();                                             // (the first one finishes the page)
     assert.deepEqual([page().page, page().et >= 176], [0, true]);
     const lines = texts(GS).filter(t => t.name === 'text16' && t.y0 > 172);
-    assert.equal(lines.map(t => t.s).join(''), 'ことしもよろしくです〜!2027 Gomidoji');
+    assert.equal(lines.map(t => t.s).join(''), 'ことしもよろしくです〜!2027なまえをいれてね');
     assert.ok(lines.every(t => t.x1 < 188));            // (clear of the sheep)
     press();
     assert.deepEqual([GS.current.state, page().page], ['win-1', 1]);
@@ -315,23 +324,119 @@ test('fukuwarai, on screen: the card comes first after a loss too, turns by itse
   const { GS, key } = await loadPage('?lab=fukuwarai&seed=11&power=1'), { _debug: page } = GS.screens.result, heard = [];
   GS.sfx = name => heard.push(name);
   GS.screens.play.draw = () => {};
-  const lose = () => {
-    GS.app.startRound('fukuwarai');
-    GS.tick(300);
-    for (const a of GS.app.game.actors) if (!a.team) Object.assign(a, { alive: false, hp: 0 });
-    for (let i = 0; i < 300 && GS.current.id !== 'result'; i++) GS.tick(1);
-    assert.deepEqual([GS.current.state, page().page], ['lose-1', 0]);
-    heard.length = 0;
-  };
-  lose();
-  GS.tick(470);
-  assert.deepEqual([page().page, heard.filter(s => s === 'baa').length], [0, 1]);
+  decide(GS, false);
+  heard.length = 0;
+  GS.tick(650);
+  assert.deepEqual([page().page, ...['baa', 'msg'].map(name => heard.filter(s => s === name).length)], [0, 1, 1]);
   GS.tick(20);
   assert.deepEqual([GS.current.state, page().page], ['lose-1', 1]);
   GS.state.reduced = true;
-  lose();
+  decide(GS, false);
   GS.tick(41);
   assert.ok(page().et >= 176);
   key('KeyR'); GS.tick(1); key('KeyR', false); GS.tick(40);
   assert.deepEqual([GS.current.id, GS.current.state], ['play', 'countdown']);
+});
+
+// ---------------------------------------------------------------- the name on the card
+const kana = [[0x3041, 0x3096], [0x30A1, 0x30FA]].flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCharCode(a + i)));
+
+test('fukuwarai, the card\'s name: kana, letters and signs the ROM has, as many as fit before the sheep', async () => {
+  const { GS } = await loadPage(), { tidy } = GS.fuku;
+  for (const [typed, name, no = '', long = false] of [
+    ['やまだ はなこ', 'やまだ はなこ'], ['  Yamada\u3000Hanako 27  ', 'Yamada Hanako 27'], ['', ''], [' \u3000 ', ''],
+    ['ＧＯＭＩ ２０２７！', 'GOMI 2027!'], ['ﾔﾏﾀﾞ ﾊﾟﾊﾟ', 'ヤマダ パパ'], ['か\u3099き\u3099', 'がぎ'],   // full-width letters; half-width kana; marks apart
+    ['O\u2019Hara \u201cM\u201d', 'O\'Hara "M"'], ['ワ\uff5eイ♪♥\ufe0f', 'ワ〜イ♪♥'],
+    ['山田はなこ', 'はなこ', '山'], ['ひつじ🐑さん', 'ひつじさん', '🐑'], ['水中', '', '水'],               // (no kanji, not even the ROM's own)
+    ['ごみどうじいちどう', 'ごみどうじいちど', '', true], ['Yamada Hanako 275', 'Yamada Hanako 27', '', true], ['あいうえおかき Yo', 'あいうえおかき Y', '', true],
+  ]) assert.deepEqual(tidy(typed), { name, no, long }, typed);
+  for (const ch of kana) assert.deepEqual(tidy(ch), { name: ch, no: '', long: false }, ch);
+});
+
+test('fukuwarai, the card asks for a name: written on it as it is typed, kept for the next card, never saved', async () => {
+  const { GS, key, mouse, store, frame } = await loadPage('?lab=fukuwarai&seed=11&power=1'), { result } = GS.screens, page = result._debug;
+  const asked = [], said = [], saved = JSON.stringify([...store]);
+  Object.assign(GS.shell, { askName: a => asked.push(a), say: s => said.push(s) });
+  GS.screens.play.draw = () => {};
+  const line = () => texts(GS).find(t => t.name === 'text16' && t.y0 > 190 && t.s !== '2027');
+  const click = (x, y, held = 2) => { mouse('pointerdown', x, y); GS.tick(held); mouse('pointerup', x, y); result.click(); GS.tick(1); };
+  const spot = [90, 203], words = 'なまえをいれてね';
+  await fitsRom(words, 'the card', 128);
+  decide(GS, true);
+  assert.deepEqual([result.deck('win-1').type, typeof result.deck('win-1').name], ['next', 'function']);
+  assert.match(result.legend('win-1').pc, /N：/);
+  // a click that only finishes the page opens nothing; then the name and the words that ask for one take turns
+  GS.tick(60);
+  click(...spot);
+  assert.deepEqual([page().et >= 176, page().page, asked.length, line().s], [true, 0, 0, 'Gomidoji']);
+  const seen = [];
+  while (page().et < 650) { GS.tick(1); if (seen.at(-1) !== line().s) seen.push(line().s); }
+  assert.deepEqual(seen, ['Gomidoji', words, 'Gomidoji', words, 'Gomidoji']);
+  assert.ok(said.includes('なまえを いれてね'));
+  // a click on it opens the window and does not turn the page; from then on it asks no more, and waits
+  click(...spot);
+  assert.deepEqual([asked.length, asked[0].name, asked[0].hint, page().page], [1, '', 'Gomidoji', 0]);
+  assert.equal(asked[0].type('やまだ'), '');
+  assert.equal(line().s, 'やまだ');
+  assert.match(asked[0].type('山田'), /^「山」/);
+  assert.match(asked[0].type('ごみどうじいちどう'), /16文字/);
+  assert.deepEqual([line().s, line().x1 < 188], ['ごみどうじいちど', true]);   // (clear of the sheep)
+  asked[0].end(false);
+  assert.equal(line().s, 'Gomidoji');
+  GS.tick(700);
+  assert.deepEqual([page().page, line().s], [0, 'Gomidoji']);
+  // N opens it too; while it is open the screen stands still and hears no key
+  assert.equal(key('KeyN'), true); GS.tick(1); key('KeyN', false);
+  assert.equal(asked.length, 2);
+  GS.state.nameOpen = true;
+  const { t } = GS.current;
+  frame(1000); frame(1200); frame(1400);
+  assert.deepEqual([key('Enter'), GS.current.t], [false, t]);
+  GS.state.nameOpen = false;
+  asked[1].type('ハヤト');
+  asked[1].end(true);
+  assert.deepEqual([line().s, said.at(-1)], ['ハヤト', '2027 ハヤト']);
+  // anywhere else a click turns the page; on page 1 the name's place is none, and the deck offers no name
+  click(90, 100); GS.tick(220);
+  mouse('pointermove', ...spot);
+  result.click();
+  assert.deepEqual([page().page, result.deck('win-1').name, asked.length], [1, null, 2]);
+  // the next card has the name from the start. N in the middle of it finishes it and opens the window (not while the card
+  // fades in: it would stay dark); its sounds do not come afterwards, and an emptied name is the maker's again
+  decide(GS, true);
+  const pressN = () => { key('KeyN'); GS.tick(1); key('KeyN', false); };
+  GS.tick(5); pressN();
+  assert.deepEqual([GS.fx.bright < 15, asked.length], [true, 2]);
+  GS.tick(60); pressN();
+  assert.deepEqual([asked.length, asked[2].name, page().et, line().s], [3, 'ハヤト', 176, 'ハヤト']);
+  asked[2].type(' ');
+  const heard = [], { sfx } = GS;
+  GS.sfx = name => heard.push(name);
+  asked[2].end(true);
+  GS.tick(60);
+  GS.sfx = sfx;
+  assert.deepEqual([line().s, heard], ['Gomidoji', ['ok']]);
+  assert.equal(JSON.stringify([...store]), saved, 'nothing is saved');
+});
+
+test('fukuwarai, the card\'s name can be clicked as soon as the card is complete, by presses of any length', async () => {
+  for (const reduced of [false, true]) for (const held of [0, 2, 40]) {
+    const { GS, mouse } = await loadPage('?lab=fukuwarai&seed=11&power=1'), { result } = GS.screens, page = result._debug;
+    let opened = 0;
+    GS.shell.askName = () => { opened++; };
+    GS.state.reduced = reduced;
+    GS.screens.play.draw = () => {};
+    decide(GS, true);
+    const click = () => { mouse('pointerdown', 90, 203); if (held) GS.tick(held); mouse('pointerup', 90, 203); result.click(); GS.tick(1); };
+    const now = () => [page().page, opened], at = `reduced ${reduced}, held ${held}`;
+    // the first one finishes the card (reduced motion: it is complete after 40 frames by itself), the next one is for the name
+    GS.tick(20);
+    if (!reduced) click(); else GS.tick(25);
+    assert.deepEqual(now(), [0, 0], at);
+    click();
+    assert.deepEqual(now(), [0, 1], at);
+    GS.tick(700);
+    click();
+    assert.deepEqual(now(), [0, 2], at);
+  }
 });

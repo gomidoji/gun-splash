@@ -268,9 +268,23 @@
     px(c, 42, 23, 3, 2, 'cheekDk'); px(c, 54, 22, 3, 2, 'cheekDk');
     curl(c, 38, 16, -1);
   });
+  // The name on the card, from what was typed: full-width letters, half-width kana and curly quotes become the usual ones,
+  // invisible marks go (a phone's ♥ has one), and what the ROM has is kept as far as it fits. no: the first it has not
+  // (or a kanji); long: it was cut
+  const NAME = { x: 55, y: 195, w: 128 }, SIGNS = { '\uff5e': '〜', '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
+  function tidy(text) {
+    const out = { name: '', no: '', long: false };
+    const shown = [...text.normalize('NFC').replace(/\p{DI}/gu, '')].map(ch => SIGNS[ch] || ch).join('');
+    for (const ch of shown.replace(/[\uff01-\uff9f]+/g, s => s.normalize('NFKC')).trim().replace(/\s+/g, ' ')) {
+      if (ch !== ' ' && (/\p{Script=Han}/u.test(ch) || !GS.J16_ATLAS.chars.includes(ch))) out.no = out.no || ch;
+      else if (GS.measure16(out.name + ch) > NAME.w) out.long = true;
+      else if (!out.long) out.name += ch;
+    }
+    return out;
+  }
   // list: the parts as the match left them (world units); et: its clock: they drop on one by one from P.PART on, then the
-  // greeting is written (P.WRITE), then the sheep hops in (P.SHEEP)
-  function card(c, list, P, et, t) {
+  // greeting is written (P.WRITE), then the sheep hops in (P.SHEEP). ask: from P.ASK on the name's place asks for one, in turns
+  function card(c, list, P, et, t, name, ask) {
     const still = GS.state.reduced, { s, x: x0, y: y0, w, h } = CARD, ox = x0 + w / 2 - GS.ZONE.x * s, oy = y0 + h / 2 - GS.ZONE.y * s;
     const on = (v, size, mid, full) => GS.clamp(v, mid - full / 2 / s + 6, mid + full / 2 / s - size - 6);   // (one that slid off the sheet: at its edge)
     c.drawImage(paper(), 0, 0);
@@ -284,13 +298,17 @@
     [['あけまして', 207, [6, 37, 70, 101, 128]], ['おめでとう', 173, [12, 43, 72, 103, 132]]].forEach(([text, x, ys], j) => [...text].forEach((ch, i) => {
       if (et >= P.WRITE + (j * 5 + i) * 4) c.drawImage(thick(ch, j ? 'ink' : 'santa'), x, ys[i]);
     }));
-    const k = et - P.SHEEP;
+    const k = et - P.SHEEP, q = ask ? et - P.ASK : -1;
     if (k < 0) return;
-    const hop = still ? 0 : k < 24 ? Math.abs(Math.sin(k / 24 * Math.PI * 2)) * 10 : F(t / 30) & 1;
+    const jump = (n, high) => Math.abs(Math.sin(n / 24 * Math.PI * 2)) * high;
+    const hop = still ? 0 : k < 24 ? jump(k, 10) : q >= 0 && q < 24 ? jump(q, 5) : F(t / 30) & 1;
     c.drawImage(bigSheep(), R(185 + (still ? 0 : Math.max(0, 24 - k) * 3)), R(169 - hop));
     [...'ことしもよろしくです〜!'].forEach((ch, i) => GS.text16(c, ch, 14 + i * 15 + (i > 3 && i < 11 ? 2 : 0), 176, { set: 'ink', style: 'plain' }));   // (set close: it ends before the sheep)
-    GS.text16(c, '2027 Gomidoji', 15, 195, { set: 'santa', style: 'plain' });
+    const asks = q >= 0 && q % P.TURN < P.WORDS;
+    GS.text16(c, '2027', 15, NAME.y, { set: 'santa', style: 'plain' });
+    GS.text16(c, asks ? 'なまえをいれてね' : name, NAME.x, NAME.y, { set: asks ? 'blueDk' : 'santa', style: 'plain' });
+    if (asks) for (let x = 0; x < NAME.w; x += 4) px(c, NAME.x + x, NAME.y + 17, 2, 1, 'blueDk');
   }
 
-  GS.fuku = { map, parts, sneezes, nose, sheep, breath, words, cap, bustCap, card, prewarm };
+  GS.fuku = { map, parts, sneezes, nose, sheep, breath, words, cap, bustCap, card, tidy, prewarm };
 })();

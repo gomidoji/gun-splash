@@ -101,6 +101,16 @@
   <button type="button" class="btn wide ghost" data-act="reset-progress" aria-live="polite">ステージの進みぐあいを最初にもどす</button>
 </aside>
 
+<aside id="namecard" class="panel" hidden role="dialog" aria-modal="true" aria-labelledby="name-title">
+  <header class="panel-head"><h2 id="name-title">年賀状に名前をかく</h2><button type="button" class="x" data-act="close-name" aria-label="閉じる">×</button></header>
+  <p class="panel-note" id="name-how">かな8文字、英数字なら16文字まで。漢字は書けません。<br>ページを閉じると消えます。</p>
+  <div class="name-row">
+    <input type="text" id="name-in" maxlength="40" aria-labelledby="name-title" aria-describedby="name-how name-note" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <button type="button" class="btn primary" data-act="name-ok">けってい</button>
+  </div>
+  <p id="name-note" aria-live="polite"></p>
+</aside>
+
 <aside id="mockpanel" class="panel mockp" hidden aria-labelledby="mock-title">
   <header class="panel-head"><h2 id="mock-title">MOCK 切替</h2><button type="button" class="x" data-act="close-mock" aria-label="閉じる">×</button></header>
   <div class="mock-tools">

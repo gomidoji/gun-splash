@@ -142,7 +142,7 @@
   GS.state = Object.assign({
     frame: 0, reduced: false, sound: 0, bgm: true, warnSound: true, stereo: true, display: 'dot', scaleMode: 'auto',
     layout: 'pc', touch: false, freeze: false, fontFallback: false,
-    grid: false, manualOpen: false, settingsOpen: false, bootOpen: false, subtitles: false,
+    grid: false, manualOpen: false, settingsOpen: false, bootOpen: false, nameOpen: false, subtitles: false,
   }, GS.state || {});
 
   // ---------------------------------------------------------------------
@@ -1877,7 +1877,7 @@
   const KEYMAP = {
     ArrowUp: ['up'], KeyW: ['up'], ArrowDown: ['down'], KeyS: ['down'], ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
     Enter: ['ok'], NumpadEnter: ['ok'], Space: ['ok'], Escape: ['back', 'pause'], Backspace: ['back'],
-    KeyE: ['weapon'], KeyR: ['restart'], KeyP: ['pause'],
+    KeyE: ['weapon'], KeyR: ['restart'], KeyP: ['pause'], KeyN: ['name'],   // (N: on the New Year's card, result.js)
     Slash: ['weapon2'], NumpadDivide: ['weapon2'],   // the second player's weapon key (two players)
   };
   // The keys each of two players holds in a match (GS.input.control). One player moves with either set and fires with
@@ -2011,8 +2011,8 @@
     readPads();
   }
   function inputEnd() { inp.now = new Set(); pointer.justDown = pointer.justUp = pointer.moved = false; }
-  // the modal layers (manual, 設定, the start screen) keep the keys: the game under them gets none
-  function inputBlocked() { return GS.state.manualOpen || GS.state.settingsOpen || GS.state.bootOpen; }
+  // the modal layers (manual, 設定, the start screen, the card's name) keep the keys: the game under them gets none
+  function inputBlocked() { const s = GS.state; return s.manualOpen || s.settingsOpen || s.bootOpen || s.nameOpen; }
   function attachInput(cv) {
     window.addEventListener('keydown', e => {
       if (inputBlocked()) return;
@@ -2214,7 +2214,7 @@
   // shell bridge (shell.js overrides these; manual.html loads no shell and keeps the no-ops)
   // =====================================================================
   GS.shell = Object.assign({
-    setDeck() {}, say() {}, openManual() {}, closeManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {}, syncLegend() {},
+    setDeck() {}, say() {}, openManual() {}, closeManual() {}, toast() {}, refresh() {}, setCursor() {}, beforeEnter() {}, onGo() {}, onRegister() {}, syncLegend() {}, askName() {},
   }, GS.shell || {});
 
   // =====================================================================
@@ -2271,7 +2271,7 @@
   GS.autoPause = function (reason) { const d = screens[cur.id]; if (d && d.onPause) safe(() => d.onPause(reason), cur.id + '.onPause'); };
 
   // ... and stops while one is open (the start screen too: 設定「スタート画面にもどる」 shows it over a running screen)
-  function updatesBlocked() { const s = GS.state; return s.freeze || s.manualOpen || s.settingsOpen || s.bootOpen; }
+  function updatesBlocked() { return GS.state.freeze || inputBlocked(); }
   function step() {
     inputBegin();
     if (cur.fresh) cur.fresh = false; else cur.t++;
